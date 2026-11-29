@@ -128,9 +128,9 @@ object MusicWidget {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-    const val ACTION_PLAY_PAUSE = "com.example.music.widget.PLAY_PAUSE"
-    const val ACTION_PREV = "com.example.music.widget.PREV"
-    const val ACTION_NEXT = "com.example.music.widget.NEXT"
+    const val ACTION_PLAY_PAUSE = "com.nefar.music.widget.PLAY_PAUSE"
+    const val ACTION_PREV = "com.nefar.music.widget.PREV"
+    const val ACTION_NEXT = "com.nefar.music.widget.NEXT"
 }
 
 class MusicWidgetProvider : AppWidgetProvider() {

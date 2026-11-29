@@ -12,8 +12,8 @@ object AppIconManager {
 
     fun updateAppIcon(context: Context, exclusiveTheme: Int) {
         val pm = context.packageManager
-        val defaultComponent = ComponentName(context, DEFAULT_ALIAS)
-        val viperrComponent = ComponentName(context, VIPERR_ALIAS)
+        val defaultComponent = ComponentName(context.packageName, "${context.packageName}.MainActivityDefault")
+        val viperrComponent = ComponentName(context.packageName, "${context.packageName}.MainActivityViperr")
         val isViperr = (exclusiveTheme == 1)
 
         val desiredDefault = if (isViperr) {

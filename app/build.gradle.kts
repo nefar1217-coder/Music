@@ -15,7 +15,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.music"
+        applicationId = "com.nefar.music"
         minSdk = 24
         targetSdk = 35
         versionCode = versionCodeOverride
