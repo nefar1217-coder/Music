@@ -270,8 +270,9 @@ class SettingsStore(context: Context) {
         titleMarqueeSpeed = prefs.getInt(KEY_TITLE_MARQUEE_SPEED, 30).coerceIn(0, 100),
         coverGroupEnabled = prefs.getBoolean(KEY_COVER_GROUP_ENABLED, true),
         coverGroupButtonVisible = prefs.getBoolean(KEY_COVER_GROUP_BUTTON, true),
-        updateRepo = prefs.getString(KEY_UPDATE_REPO, AppSettings().updateRepo)
-            .orEmpty().ifBlank { AppSettings().updateRepo }
+        updateRepo = prefs.getString(KEY_UPDATE_REPO, null)?.let {
+            if (it == "nvah2222-byte/Music" || it.isBlank()) "nefar1217-coder/Music" else it
+        } ?: "nefar1217-coder/Music"
     )
 
     companion object {
