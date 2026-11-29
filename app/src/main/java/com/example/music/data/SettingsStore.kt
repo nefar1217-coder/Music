@@ -229,7 +229,15 @@ class SettingsStore(context: Context) {
         _settings.value = newValue
     }
 
-    private fun load() = AppSettings(
+    private fun load(): AppSettings {
+        val rawRepo = prefs.getString(KEY_UPDATE_REPO, null)
+        val finalRepo = if (rawRepo.isNullOrBlank() || rawRepo == "nvah2222-byte/Music") {
+            prefs.edit().putString(KEY_UPDATE_REPO, "nefar1217-coder/Music").apply()
+            "nefar1217-coder/Music"
+        } else {
+            rawRepo
+        }
+        return AppSettings(
         autoAlbums = prefs.getBoolean(KEY_AUTO_ALBUMS, true),
         minSongsForAlbum = prefs.getInt(KEY_MIN_SONGS, 3).coerceIn(1, MAX_SONGS_PER_ALBUM),
         dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
@@ -270,9 +278,7 @@ class SettingsStore(context: Context) {
         titleMarqueeSpeed = prefs.getInt(KEY_TITLE_MARQUEE_SPEED, 30).coerceIn(0, 100),
         coverGroupEnabled = prefs.getBoolean(KEY_COVER_GROUP_ENABLED, true),
         coverGroupButtonVisible = prefs.getBoolean(KEY_COVER_GROUP_BUTTON, true),
-        updateRepo = prefs.getString(KEY_UPDATE_REPO, null)?.let {
-            if (it == "nvah2222-byte/Music" || it.isBlank()) "nefar1217-coder/Music" else it
-        } ?: "nefar1217-coder/Music"
+        updateRepo = finalRepo
     )
 
     companion object {
