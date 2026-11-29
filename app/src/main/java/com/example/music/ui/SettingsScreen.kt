@@ -1,6 +1,8 @@
 package com.example.music.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,28 +21,38 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -49,8 +61,13 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -68,10 +85,12 @@ fun SettingsScreen(
     previewArtwork: Any? = null,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
     onAutoAlbumsChange: (Boolean) -> Unit,
     onMinSongsChange: (Int) -> Unit,
     onDynamicColorChange: (Boolean) -> Unit,
     onDarkModeChange: (Int) -> Unit,
+    onExclusiveThemeChange: (Int) -> Unit = {},
     onAutoDeleteDuplicatesChange: (Boolean) -> Unit,
     onAutoDeleteDownloadsDuplicatesChange: (Boolean) -> Unit,
     onPauseOnOtherAudioChange: (Boolean) -> Unit,
@@ -104,13 +123,23 @@ fun SettingsScreen(
     onImportBackup: () -> Unit
 ) {
     var currentJoke by remember { mutableStateOf<String?>(null) }
+    var themeTaps by remember { mutableIntStateOf(0) }
+    var exclusiveUnlocked by rememberSaveable { mutableStateOf(settings.exclusiveTheme != 0) }
     val context = LocalContext.current
-    val jokes = remember { context.resources.getStringArray(R.array.jokes) }
+    val defaultJokes = remember { context.resources.getStringArray(R.array.jokes).toList() }
+    val viperrQuotes = remember {
+        listOf(
+            "Мне ща пришел инвайт на prada party",
+            "Посмотри, как я одет (what?) — это хорошо",
+            "...три звезды — это GTA\nЯ в Неваде исчезал, калифорния speedrun..."
+        )
+    }
+    val jokes = if (settings.exclusiveTheme == 1) viperrQuotes else defaultJokes
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp)
     ) {
         // --- Библиотека ---
@@ -186,7 +215,17 @@ fun SettingsScreen(
         SettingCard {
             Text(
                 text = stringResource(R.string.theme),
-                style = MaterialTheme.typography.bodyLarge
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable {
+                        themeTaps++
+                        if (themeTaps >= 3 && !exclusiveUnlocked) {
+                            exclusiveUnlocked = true
+                            Toast.makeText(context, "VIPERR // Темы разблокированы", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .padding(vertical = 2.dp)
             )
             Spacer(Modifier.height(8.dp))
             val themes = listOf(
@@ -199,7 +238,8 @@ fun SettingsScreen(
                     SegmentedButton(
                         selected = settings.darkMode == index,
                         onClick = { onDarkModeChange(index) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = themes.size)
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = themes.size),
+                        icon = {}
                     ) {
                         Text(label)
                     }
@@ -265,6 +305,83 @@ fun SettingsScreen(
                 checked = settings.coverGroupButtonVisible,
                 onCheckedChange = onCoverGroupButtonVisibleChange
             )
+
+            // Эксклюзивные темы внизу раздела Тема (раскрывается по 3 тапам по разделу Тема)
+            if (exclusiveUnlocked || settings.exclusiveTheme != 0) {
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(Modifier.height(12.dp))
+
+                var exclusiveMenuExpanded by remember { mutableStateOf(false) }
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { exclusiveMenuExpanded = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_exclusive_theme),
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            Text(
+                                text = if (settings.exclusiveTheme == 1) {
+                                    stringResource(R.string.theme_exclusive_viperr_chrome)
+                                } else {
+                                    stringResource(R.string.theme_exclusive_none)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (settings.exclusiveTheme == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        IconButton(onClick = { exclusiveMenuExpanded = true }) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.settings_exclusive_theme)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = exclusiveMenuExpanded,
+                        onDismissRequest = { exclusiveMenuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.theme_exclusive_none)) },
+                            trailingIcon = if (settings.exclusiveTheme == 0) {
+                                { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                            } else null,
+                            onClick = {
+                                onExclusiveThemeChange(0)
+                                exclusiveMenuExpanded = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.theme_exclusive_viperr_chrome)) },
+                            trailingIcon = if (settings.exclusiveTheme == 1) {
+                                { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                            } else null,
+                            onClick = {
+                                onExclusiveThemeChange(1)
+                                exclusiveMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+
+                if (settings.exclusiveTheme == 1) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.theme_exclusive_chrome_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
 
         // Акцентный цвет: работает, когда динамический цвет выключен.
@@ -597,13 +714,42 @@ fun SettingsScreen(
     }
 
     currentJoke?.let { joke ->
+        val isViperr = settings.exclusiveTheme == 1
         AlertDialog(
             onDismissRequest = { currentJoke = null },
-            title = { Text(stringResource(R.string.surprise)) },
-            text = { Text(joke) },
+            title = {
+                Text(
+                    text = if (isViperr) "✦ VIPERR ARCHIVE ✦" else stringResource(R.string.surprise),
+                    style = if (isViperr) MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
+                    ) else MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Text(
+                    text = if (isViperr) "«$joke»" else joke,
+                    style = if (isViperr) {
+                        MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            lineHeight = 24.sp
+                        )
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    color = if (isViperr) Color(0xFFF8FAFC) else Color.Unspecified
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { currentJoke = jokes.random() }) {
-                    Text(stringResource(R.string.surprise_another))
+                    Text(
+                        if (isViperr) "✦ " + stringResource(R.string.surprise_another) + " ✦"
+                        else stringResource(R.string.surprise_another)
+                    )
                 }
             },
             dismissButton = {
@@ -694,6 +840,23 @@ private fun AccentDot(
 /** Живой предпросмотр размытого фона: видно, как выглядит прозрачность ещё до открытия плеера. */
 @Composable
 private fun BackgroundPreview(artwork: Any?, imageLoader: ImageLoader, blurPercent: Int) {
+    val context = LocalContext.current
+    val previewModel = remember(artwork, blurPercent) {
+        val targetData = artwork ?: R.drawable.preview_placeholder
+        ImageRequest.Builder(context)
+            .data(targetData)
+            .size(240, 240)
+            .allowHardware(false)
+            .apply {
+                if (blurPercent > 0) {
+                    transformations(BlurTransformation(blurPercent))
+                }
+            }
+            .memoryCacheKey("preview-blur:$targetData:$blurPercent")
+            .crossfade(200)
+            .build()
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -702,33 +865,27 @@ private fun BackgroundPreview(artwork: Any?, imageLoader: ImageLoader, blurPerce
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center
     ) {
-        val imageModifier = Modifier
-            .fillMaxSize()
-            .blur((blurPercent.coerceIn(0, 100) / 2f).dp)
-            .alpha(0.8f)
-        if (artwork != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(artwork)
-                    .size(128, 128)
-                    .build(),
-                imageLoader = imageLoader,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = imageModifier
-            )
-        } else {
-            // Нет текущего трека — показываем заглушку, чтобы прозрачность было видно.
-            Image(
-                painter = painterResource(R.drawable.preview_placeholder),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = imageModifier
+        AsyncImage(
+            model = previewModel,
+            imageLoader = imageLoader,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.8f)
+        )
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 3.dp,
+            shadowElevation = 3.dp
+        ) {
+            Text(
+                text = stringResource(R.string.settings_background_blur_preview),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
             )
         }
-        Text(
-            text = stringResource(R.string.settings_background_blur_preview),
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 }

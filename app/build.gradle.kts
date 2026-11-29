@@ -6,9 +6,9 @@ plugins {
 // Для CI: ключ и версия приходят из окружения/секретов GitHub Actions.
 val keystorePath: String? = System.getenv("MUSIC_KEYSTORE")
 val versionNameOverride: String =
-    (project.findProperty("versionNameOverride") as? String) ?: "1.0"
+    (project.findProperty("versionNameOverride") as? String) ?: "1.0.6"
 val versionCodeOverride: Int =
-    (project.findProperty("versionCodeOverride") as? String)?.toIntOrNull() ?: 1
+    (project.findProperty("versionCodeOverride") as? String)?.toIntOrNull() ?: 16
 
 android {
     namespace = "com.example.music"

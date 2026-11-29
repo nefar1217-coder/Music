@@ -68,3 +68,29 @@ fun formatDuration(ms: Long): String {
     val seconds = (ms / 1000).coerceAtLeast(0)
     return String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
 }
+
+private val ARTIST_DELIMITERS = Regex(
+    """\s*(?:,\s*|;\s*|/\s*|\\\s*|&\s*|•\s*|·\s*|\|\s*|\s+(?:feat\.?|ft\.?|with|x)\s+)\s*""",
+    RegexOption.IGNORE_CASE
+)
+
+private val ARTIST_CACHE = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+
+/**
+ * Разбивает строку исполнителей на отдельных артистов (по запятой, &, feat, ft, /, и т.д.).
+ * Результаты кэшируются, чтобы не парсить строки заново на каждом кадре.
+ */
+fun splitArtists(rawArtist: String): List<String> {
+    if (rawArtist.isBlank()) return emptyList()
+    return ARTIST_CACHE.getOrPut(rawArtist) {
+        ARTIST_DELIMITERS.split(rawArtist)
+            .map {
+                it.trim()
+                    .trim('(', '[', '{', ')', ']', '}', ',', '/', '\\', ';', '&', '•', '·', '|')
+                    .trim()
+            }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+}
+

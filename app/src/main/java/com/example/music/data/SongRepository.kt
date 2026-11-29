@@ -19,6 +19,13 @@ data class CustomAlbum(
     val coverUri: String? = null
 )
 
+/** Пользовательские метаданные трека: название, исполнитель, альбом. */
+data class SongCustomMeta(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null
+)
+
 /** Одно прослушивание: что играло, когда началось и сколько реально звучало. */
 data class PlayEvent(
     val songId: Long,
@@ -51,11 +58,23 @@ class SongRepository(context: Context) {
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val addedIdGenerator = AtomicLong(System.currentTimeMillis())
 
-    /** Все треки: устройство + добавленные пользователем, с сохранённым порядком и обложками. */
+    /** Все треки: устройство + добавленные пользователем, с сохранённым порядком, метаданными и обложками. */
     fun loadAll(): List<Song> {
         val covers = loadCovers()
+        val customMeta = loadCustomMetadata()
         val songs = (queryDeviceSongs() + loadAddedSongs()).map { song ->
-            covers[song.id]?.let { song.copy(customCover = it) } ?: song
+            val cover = covers[song.id] ?: song.customCover
+            val meta = customMeta[song.id]
+            val title = meta?.title?.takeIf { it.isNotBlank() } ?: song.title
+            val artist = meta?.artist?.takeIf { it.isNotBlank() } ?: song.artist
+            // По умолчанию для всех треков альбом "Новый альбом", если пользователь не задал свой
+            val album = meta?.album?.takeIf { it.isNotBlank() } ?: "Новый альбом"
+            song.copy(
+                title = title,
+                artist = artist,
+                album = album,
+                customCover = cover
+            )
         }
         val order = prefs.getString(KEY_ORDER, null)
             ?.split(',')
@@ -67,11 +86,104 @@ class SongRepository(context: Context) {
 
     /** Сохраняет порядок, добавленные файлы и пользовательские обложки. */
     fun save(songs: List<Song>) {
+        val meta = loadCustomMetadata().toMutableMap()
+        songs.forEach { song ->
+            meta[song.id] = SongCustomMeta(
+                title = song.title,
+                artist = song.artist,
+                album = song.album
+            )
+        }
+        saveCustomMetadata(meta)
+
         prefs.edit()
             .putString(KEY_ORDER, songs.joinToString(",") { it.id.toString() })
             .putStringSet(KEY_ADDED, songs.filter { it.isCustom }.map { "${it.id}|${it.uri}" }.toSet())
             .putStringSet(KEY_COVERS, songs.mapNotNull { song -> song.customCover?.let { "${song.id}|$it" } }.toSet())
             .apply()
+    }
+
+    /** Загружает сохранённые пользователем метаданные (название, артист, альбом). */
+    fun loadCustomMetadata(): Map<Long, SongCustomMeta> {
+        val raw = prefs.getString(KEY_CUSTOM_METADATA, null) ?: return emptyMap()
+        return try {
+            val json = JSONObject(raw)
+            val result = mutableMapOf<Long, SongCustomMeta>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val id = key.toLongOrNull() ?: continue
+                val item = json.getJSONObject(key)
+                result[id] = SongCustomMeta(
+                    title = item.optString("title").takeIf { it.isNotBlank() },
+                    artist = item.optString("artist").takeIf { it.isNotBlank() },
+                    album = item.optString("album").takeIf { it.isNotBlank() }
+                )
+            }
+            result
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    /** Сохраняет пользовательские метаданные (название, артист, альбом). */
+    fun saveCustomMetadata(metadata: Map<Long, SongCustomMeta>) {
+        val json = JSONObject()
+        metadata.forEach { (id, meta) ->
+            val item = JSONObject()
+            meta.title?.takeIf { it.isNotBlank() }?.let { item.put("title", it) }
+            meta.artist?.takeIf { it.isNotBlank() }?.let { item.put("artist", it) }
+            meta.album?.takeIf { it.isNotBlank() }?.let { item.put("album", it) }
+            if (item.length() > 0) {
+                json.put(id.toString(), item)
+            }
+        }
+        prefs.edit().putString(KEY_CUSTOM_METADATA, json.toString()).apply()
+    }
+
+    /** Обновляет метаданные конкретного трека (название, исполнитель, альбом, обложка). */
+    fun updateSongMetadata(
+        songId: Long,
+        title: String?,
+        artist: String?,
+        album: String?,
+        customCover: Uri?,
+        resetCover: Boolean = false
+    ) {
+        val meta = loadCustomMetadata().toMutableMap()
+        val existing = meta[songId]
+        meta[songId] = SongCustomMeta(
+            title = title?.trim()?.takeIf { it.isNotBlank() } ?: existing?.title,
+            artist = artist?.trim()?.takeIf { it.isNotBlank() } ?: existing?.artist,
+            album = album?.trim()?.takeIf { it.isNotBlank() } ?: existing?.album ?: "Новый альбом"
+        )
+        saveCustomMetadata(meta)
+
+        val covers = loadCovers().toMutableMap()
+        if (customCover != null) {
+            covers[songId] = customCover
+            prefs.edit()
+                .putStringSet(KEY_COVERS, covers.map { "${it.key}|${it.value}" }.toSet())
+                .apply()
+        } else if (resetCover) {
+            covers.remove(songId)
+            prefs.edit()
+                .putStringSet(KEY_COVERS, covers.map { "${it.key}|${it.value}" }.toSet())
+                .apply()
+        }
+    }
+
+    /** Переименовывает альбом у всех треков, принадлежащих ему. */
+    fun renameAlbum(oldName: String, newName: String, songsInAlbum: List<Song>) {
+        val meta = loadCustomMetadata().toMutableMap()
+        songsInAlbum.forEach { song ->
+            val existing = meta[song.id]
+            meta[song.id] = (existing ?: SongCustomMeta(
+                title = song.title,
+                artist = song.artist
+            )).copy(album = newName)
+        }
+        saveCustomMetadata(meta)
     }
 
     /** Уникальный id для добавленного пользователем файла. */
@@ -279,6 +391,17 @@ class SongRepository(context: Context) {
             ?: emptyMap()
 
     fun incrementPlayCount(id: Long) {
+        val now = System.currentTimeMillis()
+        val lastIncId = prefs.getLong("last_inc_play_id", -1L)
+        val lastIncTime = prefs.getLong("last_inc_play_time", 0L)
+        if (lastIncId == id && now - lastIncTime < 3000L) {
+            return
+        }
+        prefs.edit()
+            .putLong("last_inc_play_id", id)
+            .putLong("last_inc_play_time", now)
+            .apply()
+
         val counts = loadPlayCounts().toMutableMap()
         counts[id] = (counts[id] ?: 0) + 1
         prefs.edit()
@@ -296,29 +419,26 @@ class SongRepository(context: Context) {
                 val startedAt = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
                 // Старый формат (id|время) не знал длительности: -1 — «неизвестно».
                 val listened = parts.getOrNull(2)?.toLongOrNull() ?: -1L
+                // Игнорируем остаточные артефакты от прошлых моментальных пропусков
+                if (listened == 0L) return@mapNotNull null
                 PlayEvent(id, startedAt, listened)
             }
             ?: emptyList()
 
-    fun recordPlayEvent(id: Long) {
+    fun recordPlayEvent(id: Long, durationMs: Long = 0L) {
         val events = loadPlayEvents().toMutableList()
-        events.add(PlayEvent(id, System.currentTimeMillis(), 0L))
+        val last = events.lastOrNull()
+        val now = System.currentTimeMillis()
+        if (last != null && last.songId == id && now - last.startedAt < 3000L) {
+            return
+        }
+        events.add(PlayEvent(id, now, durationMs.coerceAtLeast(1L)))
         savePlayEvents(events)
     }
 
     /** Досчитывает реально прослушанное время; вызывается раз в несколько секунд, пока играет. */
     fun addListeningTime(songId: Long, deltaMs: Long) {
         if (deltaMs <= 0) return
-        val events = loadPlayEvents().toMutableList()
-        val last = events.lastOrNull()
-        if (last != null && last.songId == songId) {
-            // У старых событий время неизвестно (-1) — начинаем считать с нуля.
-            events[events.lastIndex] =
-                last.copy(listenedMs = last.listenedMs.coerceAtLeast(0L) + deltaMs)
-        } else {
-            events.add(PlayEvent(songId, System.currentTimeMillis(), deltaMs))
-        }
-        savePlayEvents(events)
         prefs.edit()
             .putLong(KEY_LISTENED_TOTAL, loadListenedTotal().coerceAtLeast(0L) + deltaMs)
             .apply()
@@ -598,6 +718,7 @@ class SongRepository(context: Context) {
         const val KEY_ORDER = "order"
         const val KEY_ADDED = "added_songs"
         const val KEY_COVERS = "custom_covers"
+        const val KEY_CUSTOM_METADATA = "custom_metadata"
         const val KEY_FAVORITES = "favorites"
         const val KEY_PLAY_COUNTS = "play_counts"
         const val KEY_HISTORY = "history"

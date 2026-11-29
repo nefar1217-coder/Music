@@ -68,6 +68,8 @@ class PlaybackService : MediaSessionService() {
     private var widgetCoverUri: Uri? = null
     /** Пауза случилась из-за потери фокуса (видео/звонок) — можно автопродолжить. */
     private var pausedByFocus = false
+    private var lastPlayingMediaId: String? = null
+    private val songRepository by lazy { com.example.music.data.SongRepository(this) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val artworkLoader = AudioArtworkLoader(this)
 
@@ -126,6 +128,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        createNotificationChannels()
         settings.registerOnSharedPreferenceChangeListener(settingsListener)
         val player = ExoPlayer.Builder(this)
             // Аудиофокусом и отключением наушников управляем сами,
@@ -180,6 +183,18 @@ class PlaybackService : MediaSessionService() {
                 updateWidget()
             }
 
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    val currentId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                    if (currentId != null) {
+                        songRepository.incrementPlayCount(currentId)
+                        val duration = player.duration.coerceAtLeast(0L)
+                        songRepository.recordPlayEvent(currentId, duration)
+                        songRepository.clearPosition(currentId)
+                    }
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateWidget()
                 val handedOver = overlapMediaId != null &&
@@ -200,17 +215,23 @@ class PlaybackService : MediaSessionService() {
                     }
                 }
                 refreshNormalization(mediaItem)
-                // «Стоп через N треков» считает только реально дослушанные треки,
-                // ручные перескоки не должны приближать остановку.
+                // Засчитываем прослушивание только при полном естественном завершении трека
                 if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
                 ) {
+                    lastPlayingMediaId?.toLongOrNull()?.let { finishedId ->
+                        songRepository.incrementPlayCount(finishedId)
+                        val duration = player.duration.coerceAtLeast(0L)
+                        songRepository.recordPlayEvent(finishedId, duration)
+                        songRepository.clearPosition(finishedId)
+                    }
                     val left = PlaybackTimers.songsUntilStop(this@PlaybackService)
                     if (left > 0) {
                         PlaybackTimers.setSongsUntilStop(this@PlaybackService, left - 1)
                         if (left == 1) mediaSession?.player?.pause()
                     }
                 }
+                lastPlayingMediaId = mediaItem?.mediaId
             }
         })
         // Тап по уведомлению открывает приложение.
@@ -592,6 +613,35 @@ class PlaybackService : MediaSessionService() {
         overlapPlayer = null
         artworkLoader.shutdown()
         super.onDestroy()
+    }
+
+    private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                ?: return
+            val channelName = getString(R.string.notification_channel_name)
+            val channelDesc = getString(R.string.notification_channel_desc)
+
+            val media3Channel = android.app.NotificationChannel(
+                "media3_default_notification_channel_id",
+                channelName,
+                android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = channelDesc
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(media3Channel)
+
+            val customChannel = android.app.NotificationChannel(
+                "playback_channel",
+                channelName,
+                android.app.NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = channelDesc
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(customChannel)
+        }
     }
 
     companion object {

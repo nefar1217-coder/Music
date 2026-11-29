@@ -17,13 +17,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,6 +37,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -51,6 +56,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -64,6 +70,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -94,6 +101,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -118,13 +126,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -141,6 +157,7 @@ import com.example.music.data.AlbumArchiveFormat
 import com.example.music.data.AlbumArchiver
 import com.example.music.data.ArchiveImporter
 import com.example.music.data.CustomAlbum
+import com.example.music.data.SongCustomMeta
 import com.example.music.data.CoverColorSampler
 import com.example.music.data.PlaybackTimers
 import com.example.music.data.SettingsStore
@@ -150,6 +167,7 @@ import com.example.music.data.UpdateChecker
 import com.example.music.data.UpdateInfo
 import com.example.music.formatDuration
 import com.example.music.matchesQuery
+import com.example.music.splitArtists
 import com.example.music.player.AudioCoverFetcher
 import com.example.music.toMediaItems
 import org.json.JSONObject
@@ -171,8 +189,10 @@ sealed interface Screen : java.io.Serializable {
     data object Added : Screen
     data object Folders : Screen
     data class FolderDetail(val path: String) : Screen
+    data object Artists : Screen
+    data class ArtistDetail(val artist: String) : Screen
     data object Albums : Screen
-    data class AlbumDetail(val artist: String) : Screen
+    data class AlbumDetail(val albumName: String) : Screen
     /** Песни одной обложки (режим «Отдельные экраны»). */
     data class CoverGroup(val key: String, val title: String) : Screen
     data object Stats : Screen
@@ -216,6 +236,7 @@ private enum class DrawerEntry(
     Favorites("favorites", R.string.menu_favorites, Icons.Default.Favorite),
     Added("added", R.string.menu_added, Icons.Default.AddCircle),
     Random("random", R.string.play_random, Icons.Default.Casino),
+    Artists("artists", R.string.menu_artists, Icons.Default.Person),
     Albums("albums", R.string.menu_albums, Icons.Default.Album),
     Folders("folders", R.string.menu_folders, Icons.Default.Folder),
     Stats("stats", R.string.menu_stats, Icons.Default.BarChart),
@@ -227,6 +248,7 @@ private enum class DrawerEntry(
         Favorites -> screen is Screen.Favorites
         Added -> screen is Screen.Added
         Random -> false
+        Artists -> screen is Screen.Artists || screen is Screen.ArtistDetail
         Albums -> screen is Screen.Albums || screen is Screen.AlbumDetail
         Folders -> screen is Screen.Folders || screen is Screen.FolderDetail
         Stats -> screen is Screen.Stats
@@ -237,7 +259,19 @@ private enum class DrawerEntry(
     companion object {
         /** Сохранённый порядок + недостающие пункты; неизвестные ключи отбрасываем. */
         fun ordered(saved: List<String>): List<DrawerEntry> {
-            val known = saved.mapNotNull { key -> entries.firstOrNull { it.key == key } }.distinct()
+            val adjusted = if ("artists" !in saved) {
+                val list = saved.toMutableList()
+                val albumIdx = list.indexOf("albums")
+                if (albumIdx >= 0) {
+                    list[albumIdx] = "artists"
+                    list.add(albumIdx + 1, "albums")
+                } else {
+                    list.add("artists")
+                    list.add("albums")
+                }
+                list
+            } else saved
+            val known = adjusted.mapNotNull { key -> entries.firstOrNull { it.key == key } }.distinct()
             return known + entries.filterNot { it in known }
         }
     }
@@ -360,6 +394,24 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
             playCounts = repository.loadPlayCounts()
             historyIds = repository.loadHistory()
             customAlbums = repository.loadCustomAlbums()
+            var needsSync = false
+            val meta = repository.loadCustomMetadata().toMutableMap()
+            for (ca in customAlbums) {
+                if (ca.name.equals("Новый альбом", ignoreCase = true)) continue
+                for (id in ca.songIds) {
+                    val sMeta = meta[id]
+                    val currentAlbum = sMeta?.album?.trim()
+                    if (currentAlbum.isNullOrBlank() || currentAlbum.equals("Новый альбом", ignoreCase = true)) {
+                        meta[id] = (sMeta ?: SongCustomMeta()).copy(album = ca.name.trim())
+                        needsSync = true
+                    }
+                }
+            }
+            if (needsSync) {
+                repository.saveCustomMetadata(meta)
+                songs.clear()
+                songs.addAll(repository.loadAll())
+            }
             playEvents = repository.loadPlayEvents()
             withContext(Dispatchers.IO) {
                 repository.seedListenedTotal(loaded.associateBy { it.id })
@@ -529,12 +581,13 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                     saveCurrentPosition()
                     // Реально прослушанное время — для честных минут в «Итогах».
                     player?.currentMediaItem?.mediaId?.toLongOrNull()?.let { id ->
-                        repository.addListeningTime(id, elapsed)
-                        playEvents = repository.loadPlayEvents()
-                        listenedTotalMs = repository.loadListenedTotal().coerceAtLeast(0L)
+                        withContext(Dispatchers.IO) {
+                            repository.addListeningTime(id, elapsed)
+                        }
+                        listenedTotalMs += elapsed
                     }
                 }
-                delay(100)
+                delay(300)
             }
         }
     }
@@ -994,33 +1047,88 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
         selectedIds = emptySet()
     }
 
-    // --- Альбомы по исполнителям ---
-    val albums = if (!settings.autoAlbums) {
-        emptyList()
-    } else {
-        val unknownArtist = context.getString(R.string.unknown_artist)
-        val unknownNames = setOf("", "<unknown>", "unknown", "unknown artist")
-        librarySongs.groupBy { it.artist.trim().lowercase() }
-            .filter { (_, list) ->
-                val artist = list.first().artist.trim()
-                list.size >= settings.minSongsForAlbum &&
-                    artist.isNotEmpty() && artist.lowercase() !in unknownNames &&
-                    !artist.equals(unknownArtist, ignoreCase = true)
+    // --- Исполнители ---
+    val unknownArtist = context.getString(R.string.unknown_artist)
+    val unknownNames = setOf("", "<unknown>", "unknown", "unknown artist", unknownArtist.lowercase())
+    val artistsList = remember(librarySongs) {
+        val artistToSongs = mutableMapOf<String, MutableList<Song>>()
+        val displayNames = mutableMapOf<String, MutableMap<String, Int>>()
+
+        for (song in librarySongs) {
+            val parts = splitArtists(song.artist)
+            val effectiveArtists = if (parts.isEmpty()) {
+                val trimmed = song.artist.trim()
+                if (trimmed.isNotEmpty()) listOf(trimmed) else emptyList()
+            } else {
+                parts
             }
-            .map { (_, list) ->
-                // Один и тот же исполнитель может быть записан по-разному (регистр, пробелы) —
-                // объединяем в один альбом и берём самый частый вариант имени.
-                val name = list.groupingBy { it.artist.trim() }
-                    .eachCount()
-                    .maxByOrNull { it.value }
-                    ?.key
-                    ?: list.first().artist
-                Album(name, list)
+            for (rawName in effectiveArtists) {
+                val trimmed = rawName.trim()
+                val lower = trimmed.lowercase()
+                if (lower.isNotEmpty() && lower !in unknownNames) {
+                    val songList = artistToSongs.getOrPut(lower) { mutableListOf() }
+                    if (songList.none { it.id == song.id }) {
+                        songList.add(song)
+                    }
+                    val casingCounts = displayNames.getOrPut(lower) { mutableMapOf() }
+                    casingCounts[trimmed] = (casingCounts[trimmed] ?: 0) + 1
+                }
             }
-            .sortedBy { it.artist.lowercase() }
-            // Исполнитель, у которого есть свой альбом с таким же именем, показывается
-            // только как свой альбом (чтобы не было двух одинаковых).
-            .filterNot { album -> customAlbums.any { it.name == album.artist } }
+        }
+
+        artistToSongs.map { (lower, songList) ->
+            val bestName = displayNames[lower]?.maxByOrNull { it.value }?.key ?: lower
+            Album(bestName, songList)
+        }.sortedBy { it.artist.lowercase() }
+    }
+
+    var coverHashes by remember { mutableStateOf(repository.loadCoverHashes()) }
+
+    // --- Альбомы (релизы) ---
+    val albumsList = remember(librarySongs, customAlbums, coverHashes) {
+        val groupedByLower = librarySongs.groupBy {
+            val a = it.album.trim()
+            (if (a.isBlank()) "Новый альбом" else a).lowercase()
+        }
+        val customMetaByLower = customAlbums.associateBy { it.name.trim().lowercase() }
+        val allNormalizedTitles = (groupedByLower.keys + customMetaByLower.keys)
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        allNormalizedTitles.map { lowerTitle ->
+            val songList = groupedByLower[lowerTitle] ?: emptyList()
+            val customMeta = customMetaByLower[lowerTitle]
+            val albumTitle = customMeta?.name?.trim()
+                ?: songList.firstOrNull()?.album?.trim()?.ifBlank { "Новый альбом" }
+                ?: (if (lowerTitle == "новый альбом") "Новый альбом" else lowerTitle)
+            val resolvedArtist = resolveAlbumArtist(songList, context.getString(R.string.various_artists))
+            val coverUri = resolveAlbumCover(songList, customMeta?.coverUri, coverHashes)?.toString()
+            Album(
+                artist = resolvedArtist,
+                songs = songList,
+                albumName = albumTitle,
+                coverUri = coverUri,
+                isCustom = customMeta != null || !albumTitle.equals("Новый альбом", ignoreCase = true)
+            )
+        }.sortedWith(
+            compareBy<Album> { if (it.albumName.equals("Новый альбом", ignoreCase = true)) 1 else 0 }
+                .thenBy { it.albumName?.lowercase() ?: it.artist.lowercase() }
+        )
+    }
+
+    // --- Автодополнение для редактирования ---
+    val existingArtists = remember(librarySongs) {
+        librarySongs.flatMap { splitArtists(it.artist) }
+            .map { it.trim() }
+            .filter { it.isNotBlank() && it.lowercase() !in unknownNames }
+            .distinct()
+            .sorted()
+    }
+    val existingAlbums = remember(librarySongs, customAlbums) {
+        (librarySongs.mapNotNull { it.album.trim().takeIf { a -> a.isNotBlank() } } + customAlbums.map { it.name.trim() })
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
     }
 
     // --- Поиск ---
@@ -1031,19 +1139,6 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
         librarySongs.filter { it.matchesQuery(searchQuery) }
     }
 
-    // --- Альбомы, созданные пользователем ---
-    val customAlbumItems = remember(customAlbums, librarySongs) {
-        val byId = librarySongs.associateBy { it.id }
-        customAlbums.map { custom ->
-            Album(
-                custom.name,
-                custom.songIds.mapNotNull { byId[it] },
-                isCustom = true,
-                coverUri = custom.coverUri
-            )
-        }
-    }
-
     // --- Сортировка треков ---
     val songsById = librarySongs.associateBy { it.id }
     val shuffledOrder = remember(librarySongs.size) { librarySongs.map { it.id }.shuffled() }
@@ -1051,42 +1146,53 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
 
     // Оттенки обложек для сортировки: считаем в фоне (пачками) и кэшируем в настройках.
     var coverColors by remember { mutableStateOf(repository.loadCoverColors()) }
-    var coverHashes by remember { mutableStateOf(repository.loadCoverHashes()) }
     var samplingTotal by remember { mutableIntStateOf(0) }
     var samplingDone by remember { mutableIntStateOf(0) }
-    LaunchedEffect(settings.trackSort, librarySongs.size) {
-        if (settings.trackSort != 5 && settings.trackSort != 12) {
-            samplingTotal = 0
-            return@LaunchedEffect
-        }
+
+    // Фоновое сэмплирование обложек и перцептивных хэшей для всей библиотеки
+    LaunchedEffect(librarySongs.size) {
         val missing = librarySongs.filter { it.id !in coverHashes }
-        if (missing.isEmpty()) {
-            samplingTotal = 0
-            return@LaunchedEffect
-        }
-        samplingTotal = missing.size
-        samplingDone = 0
-        // Считаем всё в отдельную карту и показываем результат одним разом,
-        // иначе список переставляется на каждом шаге и выглядит как «разнобой».
-        val fresh = HashMap<Long, Int>(missing.size)
-        val freshHashes = HashMap<Long, Long>(missing.size)
-        for (chunk in missing.chunked(8)) {
-            val results = chunk.map { song ->
-                async(Dispatchers.IO) { song.id to CoverColorSampler.sample(context, song) }
-            }.awaitAll()
-            results.forEach { (id, sample) ->
-                if (sample != null) {
-                    fresh[id] = sample.hue
-                    freshHashes[id] = sample.hash
+        if (missing.isEmpty()) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            val fresh = HashMap<Long, Int>(missing.size)
+            val freshHashes = HashMap<Long, Long>(missing.size)
+            for (chunk in missing.chunked(16)) {
+                val results = chunk.map { song ->
+                    async { song.id to CoverColorSampler.sample(context, song) }
+                }.awaitAll()
+                results.forEach { (id, sample) ->
+                    if (sample != null) {
+                        fresh[id] = sample.hue
+                        freshHashes[id] = sample.hash
+                    }
                 }
             }
-            samplingDone += chunk.size
+            if (freshHashes.isNotEmpty()) {
+                val mergedColors = coverColors + fresh
+                val mergedHashes = coverHashes + freshHashes
+                repository.saveCoverColors(mergedColors)
+                repository.saveCoverHashes(mergedHashes)
+                withContext(Dispatchers.Main) {
+                    coverColors = mergedColors
+                    coverHashes = mergedHashes
+                }
+            }
         }
-        coverColors = coverColors + fresh
-        coverHashes = coverHashes + freshHashes
-        repository.saveCoverColors(coverColors)
-        repository.saveCoverHashes(coverHashes)
-        samplingTotal = 0
+    }
+
+    LaunchedEffect(settings.trackSort, librarySongs.size, coverHashes.size) {
+        if (settings.trackSort != 5 && settings.trackSort != 12) {
+            samplingTotal = 0
+            samplingDone = 0
+            return@LaunchedEffect
+        }
+        val missingCount = librarySongs.count { it.id !in coverHashes }
+        if (missingCount == 0) {
+            samplingTotal = 0
+            samplingDone = 0
+        } else {
+            samplingTotal = missingCount
+        }
     }
 
     /** Ключ «по обложке»: свои обложки → настоящие альбомы → по исполнителю → остальное. */
@@ -1156,21 +1262,24 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
         else -> librarySongs.toList()
     }
     }
-    val sortLabels = listOf(
-        stringResource(R.string.sort_default),
-        stringResource(R.string.sort_title_asc),
-        stringResource(R.string.sort_title_desc),
-        stringResource(R.string.sort_shortest),
-        stringResource(R.string.sort_longest),
-        stringResource(R.string.sort_by_album),
-        stringResource(R.string.sort_newest),
-        stringResource(R.string.sort_favorites),
-        stringResource(R.string.sort_played),
-        stringResource(R.string.sort_shuffle),
-        stringResource(R.string.sort_artist),
-        stringResource(R.string.sort_album),
-        stringResource(R.string.sort_covers_asc)
-    )
+    val trackSortOptions = remember {
+        listOf(
+            0 to R.string.sort_default,
+            1 to R.string.sort_title_asc,
+            2 to R.string.sort_title_desc,
+            3 to R.string.sort_shortest,
+            4 to R.string.sort_longest,
+            6 to R.string.sort_newest,
+            7 to R.string.sort_favorites,
+            8 to R.string.sort_played,
+            9 to R.string.sort_shuffle
+        )
+    }
+    LaunchedEffect(settings.trackSort) {
+        if (settings.trackSort in listOf(5, 10, 11, 12)) {
+            settingsStore.setTrackSort(0)
+        }
+    }
 
     // --- Группы одинаковых обложек (сортировка «Обложки») ---
     val coverSortActive = settings.trackSort == 5 || settings.trackSort == 12
@@ -1268,9 +1377,54 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
     // --- Навигация ---
     val addedSongs = remember(librarySongs) { librarySongs.filter { it.isCustom } }
     var screen by rememberSaveable { mutableStateOf<Screen>(Screen.Songs) }
-    /** Экран, с которого открыли полноэкранный плеер: возвращаемся именно туда. */
-    var screenBeforePlayer by rememberSaveable { mutableStateOf<Screen>(Screen.Songs) }
+    val backStack = remember { mutableStateListOf<Screen>() }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
+
+    fun navigateTo(newScreen: Screen) {
+        if (screen == newScreen) return
+        if (backStack.lastOrNull() == newScreen) {
+            backStack.removeAt(backStack.size - 1)
+        } else if (backStack.lastOrNull() != screen) {
+            backStack.add(screen)
+        }
+        screen = newScreen
+    }
+
+    fun goBack() {
+        if (drawerState.isOpen) {
+            scope.launch { drawerState.close() }
+            return
+        }
+        while (backStack.isNotEmpty()) {
+            val prev = backStack.removeAt(backStack.size - 1)
+            if (prev != screen) {
+                screen = prev
+                return
+            }
+        }
+        // Безопасный переход назад при пустом стеке: никогда не закрывает приложение на экранах деталей
+        screen = when (screen) {
+            is Screen.ArtistDetail -> Screen.Artists
+            is Screen.AlbumDetail -> Screen.Albums
+            is Screen.FolderDetail -> Screen.Folders
+            is Screen.CoverGroup -> Screen.Songs
+            is Screen.Player -> Screen.Songs
+            is Screen.Settings -> Screen.Songs
+            is Screen.Stats -> Screen.Songs
+            is Screen.Recap -> Screen.Songs
+            is Screen.Favorites -> Screen.Songs
+            is Screen.Added -> Screen.Songs
+            is Screen.Artists -> Screen.Songs
+            is Screen.Albums -> Screen.Songs
+            is Screen.Folders -> Screen.Songs
+            else -> Screen.Songs
+        }
+    }
+
+    var editingSong by remember { mutableStateOf<Song?>(null) }
+    var renamingAlbum by remember { mutableStateOf<Album?>(null) }
+    var artistSort by rememberSaveable { mutableIntStateOf(0) }
+    var albumSort by rememberSaveable { mutableIntStateOf(0) }
     // Порядок пунктов шторки: перетаскивается за ручку и сохраняется в настройках.
     val drawerOrder = DrawerEntry.ordered(settings.drawerOrder)
     val drawerListState = rememberLazyListState()
@@ -1282,19 +1436,18 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
         }
     }
 
-    BackHandler(enabled = screen !is Screen.Songs) {
-        screen = when (screen) {
-            is Screen.AlbumDetail -> Screen.Albums
-            is Screen.FolderDetail -> Screen.Folders
-            is Screen.Player -> screenBeforePlayer
-            else -> Screen.Songs
-        }
+    BackHandler(enabled = screen !is Screen.Songs || drawerState.isOpen) {
+        goBack()
     }
 
     LaunchedEffect(screen) {
         if (screen !is Screen.Songs) {
             selectionMode = false
             selectedIds = emptySet()
+        }
+        if (screen is Screen.Recap) {
+            playEvents = repository.loadPlayEvents()
+            listenedTotalMs = repository.loadListenedTotal().coerceAtLeast(0L)
         }
     }
 
@@ -1349,17 +1502,18 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                     onClick = {
                                         when (entry) {
                                             DrawerEntry.Random -> {
-                                                screen = Screen.Songs
+                                                navigateTo(Screen.Songs)
                                                 startRandomPlayback()
                                             }
-                                            DrawerEntry.Songs -> screen = Screen.Songs
-                                            DrawerEntry.Favorites -> screen = Screen.Favorites
-                                            DrawerEntry.Added -> screen = Screen.Added
-                                            DrawerEntry.Albums -> screen = Screen.Albums
-                                            DrawerEntry.Folders -> screen = Screen.Folders
-                                            DrawerEntry.Stats -> screen = Screen.Stats
-                                            DrawerEntry.Recap -> screen = Screen.Recap
-                                            DrawerEntry.Settings -> screen = Screen.Settings
+                                            DrawerEntry.Songs -> navigateTo(Screen.Songs)
+                                            DrawerEntry.Favorites -> navigateTo(Screen.Favorites)
+                                            DrawerEntry.Added -> navigateTo(Screen.Added)
+                                            DrawerEntry.Artists -> navigateTo(Screen.Artists)
+                                            DrawerEntry.Albums -> navigateTo(Screen.Albums)
+                                            DrawerEntry.Folders -> navigateTo(Screen.Folders)
+                                            DrawerEntry.Stats -> navigateTo(Screen.Stats)
+                                            DrawerEntry.Recap -> navigateTo(Screen.Recap)
+                                            DrawerEntry.Settings -> navigateTo(Screen.Settings)
                                         }
                                         scope.launch { drawerState.close() }
                                     },
@@ -1379,6 +1533,33 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                         }
                     }
                 }
+                if (settings.exclusiveTheme == 1) {
+                    // Concept 1: VIPERR Archive Gothic - Lilac Kai Angel from album cover
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 16.dp, top = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_kai_angel),
+                            contentDescription = "Kai Angel",
+                            modifier = Modifier
+                                .size(95.dp)
+                                .alpha(0.9f),
+                            contentScale = ContentScale.Fit
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "✦ VIPERR ARCHIVE ✦",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 2.sp
+                            ),
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
             }
         }
     ) {
@@ -1394,10 +1575,8 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                 PlayerScreen(
                     player = player,
                     imageLoader = imageLoader,
-                    favoriteUris = songs.filter { it.id in favorites }.map { it.uri }.toSet(),
-                    onToggleFavorite = { uri ->
-                        songs.firstOrNull { it.uri == uri }?.let { toggleFavorite(it.id) }
-                    },
+                    favoriteSongIds = favorites,
+                    onToggleFavorite = ::toggleFavorite,
                     songsUntilStop = songsUntilStop.takeIf { it > 0 },
                     onSongsUntilStopChange = { count ->
                         songsUntilStop = count ?: 0
@@ -1420,7 +1599,19 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                     coverRotation = settings.coverRotation,
                     rotateBackground = settings.backgroundRotation,
                     backgroundBlur = settings.playerBackgroundBlur,
-                    onClose = { screen = screenBeforePlayer }
+                    onClose = { goBack() },
+                    onOpenArtist = { artist ->
+                        if (backStack.isNotEmpty() && backStack.last() is Screen.Player) {
+                            backStack.removeAt(backStack.size - 1)
+                        }
+                        navigateTo(Screen.ArtistDetail(artist))
+                    },
+                    onOpenAlbum = { albumName ->
+                        if (backStack.isNotEmpty() && backStack.last() is Screen.Player) {
+                            backStack.removeAt(backStack.size - 1)
+                        }
+                        navigateTo(Screen.AlbumDetail(albumName))
+                    }
                 )
             }
         } else {
@@ -1430,13 +1621,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                         screen = screen,
                         trackCount = if (screen is Screen.Added) addedSongs.size else librarySongs.size,
                         onMenuClick = { scope.launch { drawerState.open() } },
-                        onBack = {
-                            screen = when (screen) {
-                                is Screen.FolderDetail -> Screen.Folders
-                                is Screen.CoverGroup -> Screen.Songs
-                                else -> Screen.Albums
-                            }
-                        }
+                        onBack = { goBack() }
                     )
                 },
                 floatingActionButton = {
@@ -1462,8 +1647,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                             songTitle = currentSong?.title,
                             onTitleClick = {
                                 if (currentSong != null) {
-                                    screenBeforePlayer = screen
-                                    screen = Screen.Player
+                                    navigateTo(Screen.Player)
                                 }
                             },
                             onPlayPause = { if (isPlaying) player.pause() else player.play() },
@@ -1582,55 +1766,32 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                 }
                                 DropdownMenu(
                                     expanded = sortMenuExpanded,
-                                    onDismissRequest = { sortMenuExpanded = false }
+                                    onDismissRequest = { sortMenuExpanded = false },
+                                    modifier = Modifier.widthIn(min = 190.dp, max = 250.dp)
                                 ) {
-                                    // Первый блок — только группы обложек: много→мало и мало→много.
-                                    Text(
-                                        text = stringResource(R.string.sort_section_covers),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = 8.dp,
-                                            bottom = 4.dp
-                                        )
-                                    )
-                                    listOf(5, 12).forEach { index ->
+                                    trackSortOptions.forEach { (index, labelRes) ->
+                                        val isSelected = (index == settings.trackSort)
                                         DropdownMenuItem(
-                                            text = { Text(sortLabels[index]) },
-                                            leadingIcon = {
-                                                if (index == settings.trackSort) {
-                                                    Icon(Icons.Default.Check, null)
-                                                }
+                                            modifier = Modifier.height(38.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                            text = {
+                                                Text(
+                                                    text = stringResource(labelRes),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                                )
                                             },
-                                            onClick = {
-                                                settingsStore.setTrackSort(index)
-                                                sortMenuExpanded = false
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider()
-                                    Text(
-                                        text = stringResource(R.string.sort_section_other),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.padding(
-                                            start = 16.dp,
-                                            end = 16.dp,
-                                            top = 8.dp,
-                                            bottom = 4.dp
-                                        )
-                                    )
-                                    sortLabels.forEachIndexed { index, label ->
-                                        if (index == 5 || index == 12) return@forEachIndexed
-                                        DropdownMenuItem(
-                                            text = { Text(label) },
-                                            leadingIcon = {
-                                                if (index == settings.trackSort) {
-                                                    Icon(Icons.Default.Check, null)
+                                            trailingIcon = if (isSelected) {
+                                                {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
                                                 }
-                                            },
+                                            } else null,
                                             onClick = {
                                                 settingsStore.setTrackSort(index)
                                                 sortMenuExpanded = false
@@ -1747,10 +1908,10 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                                                     ?: (entry.count <= 4))
                                                             coverGroupVersion++
                                                         }
-                                                        2 -> screen = Screen.CoverGroup(
+                                                        2 -> navigateTo(Screen.CoverGroup(
                                                             entry.key,
                                                             entry.title
-                                                        )
+                                                        ))
                                                     }
                                                 }
                                             )
@@ -1782,12 +1943,9 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                                         },
                                                         onLongClick = { showMenuIndex = index },
                                                         onDismissMenu = { showMenuIndex = -1 },
-                                                        onChangeCover = {
+                                                        onEdit = {
                                                             showMenuIndex = -1
-                                                            pendingCoverChangeId = song.id
-                                                            coverPickerLauncher.launch(
-                                                                arrayOf("image/*")
-                                                            )
+                                                            editingSong = song
                                                         },
                                                         onDelete = {
                                                             showMenuIndex = -1
@@ -1826,10 +1984,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                         onClick = { playSong(librarySongs, song) },
                                         onShare = { shareSong(song) },
                                         onDelete = { pendingDeleteId = song.id },
-                                        onChangeCover = {
-                                            pendingCoverChangeId = song.id
-                                            coverPickerLauncher.launch(arrayOf("image/*"))
-                                        }
+                                        onEdit = { editingSong = song }
                                     )
                                 }
                             }
@@ -1868,10 +2023,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                         onClick = { playSong(favoriteSongs, song) },
                                         onShare = { shareSong(song) },
                                         onDelete = { pendingDeleteId = song.id },
-                                        onChangeCover = {
-                                            pendingCoverChangeId = song.id
-                                            coverPickerLauncher.launch(arrayOf("image/*"))
-                                        }
+                                        onEdit = { editingSong = song }
                                     )
                                 }
                             }
@@ -1909,23 +2061,65 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                         onClick = { playSong(addedSongs, song) },
                                         onShare = { shareSong(song) },
                                         onDelete = { pendingDeleteId = song.id },
-                                        onChangeCover = {
-                                            pendingCoverChangeId = song.id
-                                            coverPickerLauncher.launch(arrayOf("image/*"))
-                                        }
+                                        onEdit = { editingSong = song }
                                     )
                                 }
                             }
                         }
                     }
 
-                    is Screen.Albums -> AlbumsScreen(
-                        albums = albums,
-                        customAlbums = customAlbumItems,
+                    is Screen.Artists -> ArtistsScreen(
+                        artists = artistsList,
                         imageLoader = imageLoader,
                         modifier = Modifier.padding(padding),
-                        onOpenAlbum = { screen = Screen.AlbumDetail(it.artist) },
-                        onOpenSettings = { screen = Screen.Settings },
+                        artistSort = artistSort,
+                        onArtistSortChange = { artistSort = it },
+                        onOpenArtist = {
+                            navigateTo(Screen.ArtistDetail(it.artist))
+                        },
+                        onOpenSettings = { navigateTo(Screen.Settings) },
+                        onShareArtist = { shareAlbumTarget = it }
+                    )
+
+                    is Screen.ArtistDetail -> {
+                        val matchingSongs = remember(current.artist, librarySongs) {
+                            librarySongs.filter { song ->
+                                val parts = splitArtists(song.artist)
+                                parts.any { it.equals(current.artist, ignoreCase = true) }
+                                    || song.artist.equals(current.artist, ignoreCase = true)
+                            }
+                        }
+                        val artistAlbum = remember(current.artist, matchingSongs) {
+                            if (matchingSongs.isNotEmpty()) Album(current.artist, matchingSongs) else null
+                        }
+
+                        if (artistAlbum != null) {
+                            AlbumDetailScreen(
+                                album = artistAlbum,
+                                imageLoader = imageLoader,
+                                modifier = Modifier.padding(padding),
+                                favorites = favorites,
+                                onPlay = { song -> playSong(artistAlbum.songs, song) },
+                                onToggleFavorite = ::toggleFavorite,
+                                onShare = ::shareSong,
+                                onDelete = { song -> pendingDeleteId = song.id },
+                                onEdit = { song -> editingSong = song }
+                            )
+                        } else {
+                            LaunchedEffect(current.artist) { goBack() }
+                        }
+                    }
+
+                    is Screen.Albums -> AlbumsScreen(
+                        albums = albumsList,
+                        imageLoader = imageLoader,
+                        modifier = Modifier.padding(padding),
+                        albumSort = albumSort,
+                        onAlbumSortChange = { albumSort = it },
+                        onOpenAlbum = {
+                            navigateTo(Screen.AlbumDetail(it.albumName ?: it.artist))
+                        },
+                        onRenameAlbum = { renamingAlbum = it },
                         onCreateAlbum = { showCreateAlbum = true },
                         onCreateFromArchive = {
                             archivePickerLauncher.launch(
@@ -1940,13 +2134,13 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                             )
                         },
                         onChangeAlbumCover = { album ->
-                            customAlbums.firstOrNull { it.name == album.artist }?.let { target ->
+                            customAlbums.firstOrNull { it.name.equals(album.albumName ?: album.artist, ignoreCase = true) }?.let { target ->
                                 pendingAlbumCoverChange = target
                                 albumCoverPickerLauncher.launch(arrayOf("image/*"))
                             }
                         },
                         onDeleteAlbum = { album ->
-                            customAlbums.firstOrNull { it.name == album.artist }?.let {
+                            customAlbums.firstOrNull { it.name.equals(album.albumName ?: album.artist, ignoreCase = true) }?.let {
                                 pendingDeleteAlbum = it
                             }
                         },
@@ -1954,40 +2148,45 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                     )
 
                     is Screen.AlbumDetail -> {
-                        val album = customAlbumItems.firstOrNull { it.artist == current.artist }
-                            ?: albums.firstOrNull { it.artist == current.artist }
-                        if (album != null) {
-                            val customIndex = customAlbumItems.indexOf(album)
+                        val albumRelease = albumsList.firstOrNull {
+                            (it.albumName ?: it.artist).equals(current.albumName, ignoreCase = true)
+                        } ?: run {
+                            val matchingSongs = librarySongs.filter {
+                                (it.album.trim().ifBlank { "Новый альбом" }).equals(current.albumName, ignoreCase = true)
+                            }
+                            if (matchingSongs.isNotEmpty()) {
+                                Album(
+                                    artist = resolveAlbumArtist(matchingSongs, context.getString(R.string.various_artists)),
+                                    songs = matchingSongs,
+                                    albumName = current.albumName,
+                                    coverUri = resolveAlbumCover(matchingSongs, coverHashes = coverHashes)?.toString()
+                                )
+                            } else null
+                        }
+
+                        if (albumRelease != null) {
+                            val customIndex = customAlbums.indexOfFirst {
+                                it.name.equals(albumRelease.albumName ?: albumRelease.artist, ignoreCase = true)
+                            }
                             AlbumDetailScreen(
-                                album = album,
+                                album = albumRelease,
                                 imageLoader = imageLoader,
                                 modifier = Modifier.padding(padding),
                                 favorites = favorites,
-                                onPlay = { song -> playSong(album.songs, song) },
+                                onPlay = { song -> playSong(albumRelease.songs, song) },
                                 onToggleFavorite = ::toggleFavorite,
                                 onShare = ::shareSong,
                                 onDelete = { song -> pendingDeleteId = song.id },
-                                onChangeCover = { song ->
-                                    pendingCoverChangeId = song.id
-                                    coverPickerLauncher.launch(arrayOf("image/*"))
-                                },
+                                onEdit = { song -> editingSong = song },
+                                onRenameAlbum = { renamingAlbum = albumRelease },
                                 onAddTracks = {
-                                    val target = if (customIndex >= 0) {
-                                        customAlbums.getOrNull(customIndex)
-                                    } else {
-                                        // Автоальбом: превращаем его в свой альбом, чтобы дополнять.
-                                        CustomAlbum(album.artist, album.songs.map { it.id })
-                                            .also { created ->
-                                                customAlbums = customAlbums + created
-                                                repository.saveCustomAlbums(customAlbums)
-                                            }
-                                    }
+                                    val target = customAlbums.getOrNull(customIndex)
+                                        ?: CustomAlbum(name = albumRelease.albumName ?: albumRelease.artist, songIds = albumRelease.songs.map { it.id })
                                     addToAlbumTarget = target
                                 }
                             )
                         } else {
-                            // Альбом исчез после изменения настроек — возвращаемся к списку.
-                            LaunchedEffect(current.artist) { screen = Screen.Albums }
+                            LaunchedEffect(current.albumName) { goBack() }
                         }
                     }
 
@@ -2004,10 +2203,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                             onToggleFavorite = ::toggleFavorite,
                             onShare = ::shareSong,
                             onDelete = { song -> pendingDeleteId = song.id },
-                            onChangeCover = { song ->
-                                pendingCoverChangeId = song.id
-                                coverPickerLauncher.launch(arrayOf("image/*"))
-                            }
+                            onEdit = { song -> editingSong = song }
                         )
                     }
 
@@ -2015,7 +2211,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                         songs = songs.toList(),
                         hiddenFolders = hiddenFolders,
                         modifier = Modifier.padding(padding),
-                        onOpen = { screen = Screen.FolderDetail(it) },
+                        onOpen = { navigateTo(Screen.FolderDetail(it)) },
                         onHide = { path ->
                             settingsStore.setHiddenFolders(hiddenFolders + path)
                         },
@@ -2052,10 +2248,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                                         onClick = { playSong(folderSongs, song) },
                                         onShare = { shareSong(song) },
                                         onDelete = { pendingDeleteId = song.id },
-                                        onChangeCover = {
-                                            pendingCoverChangeId = song.id
-                                            coverPickerLauncher.launch(arrayOf("image/*"))
-                                        }
+                                        onEdit = { editingSong = song }
                                     )
                                 }
                             }
@@ -2068,7 +2261,10 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                         playCounts = playCounts,
                         historyIds = historyIds,
                         modifier = Modifier.padding(padding),
-                        onPlaySong = { song -> playSong(librarySongs, song) }
+                        onPlaySong = { song -> playSong(librarySongs, song) },
+                        onOpenArtist = { artist ->
+                            navigateTo(Screen.ArtistDetail(artist))
+                        }
                     )
 
                     is Screen.Recap -> RecapScreen(
@@ -2076,7 +2272,14 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                         playEvents = playEvents,
                         playCounts = playCounts,
                         listenedTotalMs = listenedTotalMs,
-                        modifier = Modifier.padding(padding)
+                        modifier = Modifier.padding(padding),
+                        onOpenSong = { song -> playSong(librarySongs, song) },
+                        onOpenArtist = { artist ->
+                            navigateTo(Screen.ArtistDetail(artist))
+                        },
+                        onOpenAlbum = { albumName ->
+                            navigateTo(Screen.AlbumDetail(albumName))
+                        }
                     )
 
                     is Screen.Settings -> SettingsScreen(
@@ -2087,6 +2290,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                             ?: player?.currentMediaItem?.mediaMetadata?.artworkUri,
                         imageLoader = imageLoader,
                         modifier = Modifier.padding(padding),
+                        onExclusiveThemeChange = settingsStore::setExclusiveTheme,
                         onAutoAlbumsChange = settingsStore::setAutoAlbums,
                         onMinSongsChange = settingsStore::setMinSongsForAlbum,
                         onDynamicColorChange = settingsStore::setDynamicColor,
@@ -2171,23 +2375,43 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                     }) {
                         Text(stringResource(R.string.new_album))
                     }
-                    customAlbums.forEach { album ->
+                    val selectableAlbums = albumsList.filter {
+                        !it.albumName.equals("Новый альбом", ignoreCase = true)
+                    }
+                    selectableAlbums.forEach { album ->
+                        val albumName = album.albumName ?: album.artist
                         TextButton(onClick = {
-                            val updated = album.copy(
-                                songIds = (album.songIds + selectedIds).distinct()
-                            )
-                            val index = customAlbums.indexOf(album)
-                            if (index >= 0) {
-                                customAlbums = customAlbums.toMutableList().also {
-                                    it[index] = updated
-                                }
-                                repository.saveCustomAlbums(customAlbums)
+                            val targetName = albumName.trim()
+                            val meta = repository.loadCustomMetadata().toMutableMap()
+                            selectedIds.forEach { id ->
+                                val existing = meta[id]
+                                meta[id] = (existing ?: SongCustomMeta(
+                                    title = librarySongs.firstOrNull { it.id == id }?.title,
+                                    artist = librarySongs.firstOrNull { it.id == id }?.artist
+                                )).copy(album = targetName)
                             }
+                            repository.saveCustomMetadata(meta)
+
+                            val customIndex = customAlbums.indexOfFirst { it.name.equals(targetName, ignoreCase = true) }
+                            if (customIndex >= 0) {
+                                val updated = customAlbums[customIndex].copy(
+                                    songIds = (customAlbums[customIndex].songIds + selectedIds).distinct()
+                                )
+                                customAlbums = customAlbums.toMutableList().also {
+                                    it[customIndex] = updated
+                                }
+                            } else {
+                                customAlbums = customAlbums + CustomAlbum(targetName, selectedIds.toList())
+                            }
+                            repository.saveCustomAlbums(customAlbums)
+                            songs.clear()
+                            songs.addAll(repository.loadAll())
+
                             albumPickerForSelection = false
                             selectionMode = false
                             selectedIds = emptySet()
                         }) {
-                            Text(album.name)
+                            Text(albumName)
                         }
                     }
                 }
@@ -2457,7 +2681,7 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
             title = stringResource(R.string.create_album_title),
             songs = librarySongs.toList(),
             initialSelectedIds = createAlbumPreselected,
-            existingNames = customAlbums.map { it.name.trim().lowercase() }.toSet(),
+            existingNames = (customAlbums.map { it.name.trim().lowercase() } + albumsList.mapNotNull { it.albumName?.trim()?.lowercase() }).toSet(),
             showNameField = true,
             confirmLabel = stringResource(R.string.create),
             onDismiss = {
@@ -2465,8 +2689,21 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                 createAlbumPreselected = emptySet()
             },
             onConfirm = { name, ids ->
-                customAlbums = customAlbums + CustomAlbum(name, ids)
+                val albumName = name.trim().ifBlank { "Новый альбом" }
+                val meta = repository.loadCustomMetadata().toMutableMap()
+                ids.forEach { id ->
+                    val existing = meta[id]
+                    meta[id] = (existing ?: SongCustomMeta(
+                        title = librarySongs.firstOrNull { it.id == id }?.title,
+                        artist = librarySongs.firstOrNull { it.id == id }?.artist
+                    )).copy(album = albumName)
+                }
+                repository.saveCustomMetadata(meta)
+
+                customAlbums = customAlbums.filterNot { it.name.equals(albumName, ignoreCase = true) } + CustomAlbum(albumName, ids)
                 repository.saveCustomAlbums(customAlbums)
+                songs.clear()
+                songs.addAll(repository.loadAll())
                 showCreateAlbum = false
                 createAlbumPreselected = emptySet()
                 selectionMode = false
@@ -2476,21 +2713,36 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
     }
 
     addToAlbumTarget?.let { target ->
+        val targetName = target.name.trim().ifBlank { "Новый альбом" }
         SongPickerDialog(
             title = stringResource(R.string.add_to_album_title),
             songs = librarySongs.toList(),
-            excludeIds = target.songIds.toSet(),
+            excludeIds = librarySongs.filter {
+                (it.album.trim().ifBlank { "Новый альбом" }).equals(targetName, ignoreCase = true)
+            }.map { it.id }.toSet(),
             confirmLabel = stringResource(R.string.add),
             onDismiss = { addToAlbumTarget = null },
             onConfirm = { _, ids ->
+                val meta = repository.loadCustomMetadata().toMutableMap()
+                ids.forEach { id ->
+                    val existing = meta[id]
+                    meta[id] = (existing ?: SongCustomMeta(
+                        title = librarySongs.firstOrNull { it.id == id }?.title,
+                        artist = librarySongs.firstOrNull { it.id == id }?.artist
+                    )).copy(album = targetName)
+                }
+                repository.saveCustomMetadata(meta)
+
                 val updated = target.copy(songIds = (target.songIds + ids).distinct())
-                val index = customAlbums.indexOf(target)
+                val index = customAlbums.indexOfFirst { it.name.equals(targetName, ignoreCase = true) }
                 if (index >= 0) {
                     customAlbums = customAlbums.toMutableList().also { it[index] = updated }
                 } else {
                     customAlbums = customAlbums + updated
                 }
                 repository.saveCustomAlbums(customAlbums)
+                songs.clear()
+                songs.addAll(repository.loadAll())
                 addToAlbumTarget = null
             }
         )
@@ -2517,10 +2769,25 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
             text = { Text(stringResource(R.string.delete_album_message, album.name)) },
             confirmButton = {
                 TextButton(onClick = {
-                    customAlbums = customAlbums - album
+                    val albumToDelete = album
+                    val meta = repository.loadCustomMetadata().toMutableMap()
+                    librarySongs.filter {
+                        (it.album.trim().ifBlank { "Новый альбом" }).equals(albumToDelete.name.trim(), ignoreCase = true)
+                    }.forEach { s ->
+                        val existing = meta[s.id]
+                        meta[s.id] = (existing ?: SongCustomMeta(
+                            title = s.title,
+                            artist = s.artist
+                        )).copy(album = "Новый альбом")
+                    }
+                    repository.saveCustomMetadata(meta)
+
+                    customAlbums = customAlbums.filterNot { it.name.equals(albumToDelete.name, ignoreCase = true) }
                     repository.saveCustomAlbums(customAlbums)
+                    songs.clear()
+                    songs.addAll(repository.loadAll())
                     pendingDeleteAlbum = null
-                    screen = Screen.Albums
+                    navigateTo(Screen.Albums)
                 }) {
                     Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
                 }
@@ -2529,6 +2796,58 @@ fun MainScreen(player: MediaController?, settingsStore: SettingsStore) {
                 TextButton(onClick = { pendingDeleteAlbum = null }) {
                     Text(stringResource(R.string.cancel))
                 }
+            }
+        )
+    }
+
+    editingSong?.let { song ->
+        EditTrackDialog(
+            song = song,
+            existingArtists = existingArtists,
+            existingAlbums = existingAlbums,
+            imageLoader = imageLoader,
+            onDismiss = { editingSong = null },
+            onSave = { title, artist, album, coverUri, resetCover ->
+                val targetAlbum = album.trim().ifBlank { "Новый альбом" }
+                repository.updateSongMetadata(
+                    songId = song.id,
+                    title = title,
+                    artist = artist,
+                    album = targetAlbum,
+                    customCover = coverUri,
+                    resetCover = resetCover
+                )
+                customAlbums = customAlbums.map { alb ->
+                    if (alb.name.equals(targetAlbum, ignoreCase = true)) {
+                        alb.copy(songIds = (alb.songIds + song.id).distinct())
+                    } else {
+                        alb.copy(songIds = alb.songIds - song.id)
+                    }
+                }
+                repository.saveCustomAlbums(customAlbums)
+                songs.clear()
+                songs.addAll(repository.loadAll())
+                editingSong = null
+            }
+        )
+    }
+
+    renamingAlbum?.let { album ->
+        RenameAlbumDialog(
+            currentName = album.albumName ?: album.artist,
+            onDismiss = { renamingAlbum = null },
+            onConfirm = { newName ->
+                val oldName = album.albumName ?: album.artist
+                val customIndex = customAlbums.indexOfFirst { it.name.equals(oldName, ignoreCase = true) }
+                if (customIndex >= 0) {
+                    val updated = customAlbums[customIndex].copy(name = newName)
+                    customAlbums = customAlbums.toMutableList().also { it[customIndex] = updated }
+                    repository.saveCustomAlbums(customAlbums)
+                }
+                repository.renameAlbum(oldName, newName, album.songs)
+                songs.clear()
+                songs.addAll(repository.loadAll())
+                renamingAlbum = null
             }
         )
     }
@@ -2565,6 +2884,42 @@ private fun AppTopBar(
             navigationIcon = {
                 IconButton(onClick = onMenuClick) {
                     Icon(Icons.Default.Menu, stringResource(R.string.menu))
+                }
+            },
+            actions = {
+                if (isViperrTheme()) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_9mice_logo),
+                        contentDescription = "9M",
+                        modifier = Modifier
+                            .padding(end = 12.dp)
+                            .size(34.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+            }
+        )
+
+        is Screen.Artists -> CenterAlignedTopAppBar(
+            title = { Text(stringResource(R.string.menu_artists), fontWeight = FontWeight.Bold) },
+            navigationIcon = {
+                IconButton(onClick = onMenuClick) {
+                    Icon(Icons.Default.Menu, stringResource(R.string.menu))
+                }
+            }
+        )
+
+        is Screen.ArtistDetail -> CenterAlignedTopAppBar(
+            title = {
+                MarqueeText(
+                    text = screen.artist,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
                 }
             }
         )
@@ -2658,7 +3013,13 @@ private fun AppTopBar(
         )
 
         is Screen.AlbumDetail -> CenterAlignedTopAppBar(
-            title = { Text(screen.artist, fontWeight = FontWeight.Bold) },
+            title = {
+                MarqueeText(
+                    text = screen.albumName,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            },
             navigationIcon = {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
@@ -2771,7 +3132,7 @@ private fun CoverGroupScreen(
     onToggleFavorite: (Long) -> Unit,
     onShare: (Song) -> Unit,
     onDelete: (Song) -> Unit,
-    onChangeCover: (Song) -> Unit
+    onEdit: (Song) -> Unit
 ) {
     LazyColumn(modifier = modifier.fillMaxSize()) {
         items(songs, key = { it.id }) { song ->
@@ -2783,7 +3144,7 @@ private fun CoverGroupScreen(
                 onClick = { onPlay(song) },
                 onShare = { onShare(song) },
                 onDelete = { onDelete(song) },
-                onChangeCover = { onChangeCover(song) }
+                onEdit = { onEdit(song) }
             )
         }
     }
@@ -2805,7 +3166,7 @@ private fun ReorderableCollectionItemScope.SongRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onDismissMenu: () -> Unit,
-    onChangeCover: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     onToggleFavorite: () -> Unit,
     onShare: () -> Unit
@@ -2864,23 +3225,20 @@ private fun ReorderableCollectionItemScope.SongRow(
                     fontWeight = FontWeight.Medium
                 )
                 if (showArtist) {
-                    Text(
-                        song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.Gray,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    ViperrArtistLabel(
+                        artist = song.artist,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
             Text(song.durationText, style = MaterialTheme.typography.labelSmall)
             IconButton(onClick = onToggleFavorite, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    favoriteIcon(isFavorite),
                     stringResource(
                         if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites
                     ),
-                    tint = if (isFavorite) FavoritePink else Color.Gray
+                    tint = if (isFavorite) favoriteIconColor() else Color.Gray
                 )
             }
         }
@@ -2890,9 +3248,9 @@ private fun ReorderableCollectionItemScope.SongRow(
             onDismissRequest = onDismissMenu
         ) {
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.change_cover)) },
-                leadingIcon = { Icon(Icons.Default.Image, null) },
-                onClick = onChangeCover
+                text = { Text(stringResource(R.string.edit_track)) },
+                leadingIcon = { Icon(Icons.Default.Edit, null) },
+                onClick = onEdit
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.share)) },
@@ -2948,9 +3306,77 @@ private fun BottomControlBar(
     onCycleRepeat: () -> Unit,
     onScrubbingChange: (Boolean) -> Unit
 ) {
+    val isViperr = isViperrTheme()
     Surface(
-        tonalElevation = 12.dp,
-        modifier = Modifier.fillMaxWidth()
+        tonalElevation = if (isViperr) 0.dp else 12.dp,
+        color = if (isViperr) Color.Transparent else MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isViperr) {
+                    Modifier.drawBehind {
+                        // 1. Multi-tone brushed steel/metallic gradient
+                        val metalBase = Brush.linearGradient(
+                            colors = listOf(
+                                Color(0xFF131518),
+                                Color(0xFF282C34),
+                                Color(0xFF16181D),
+                                Color(0xFF3E4452),
+                                Color(0xFF1F2228),
+                                Color(0xFF333844),
+                                Color(0xFF141619)
+                            ),
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, size.height * 1.2f)
+                        )
+                        drawRect(brush = metalBase)
+
+                        // 2. Gloss / metallic sheen reflection streaks (angled chrome highlights)
+                        val glossStreak = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0x18FFFFFF),
+                                Color(0x38FFFFFF),
+                                Color(0x10FFFFFF),
+                                Color.Transparent
+                            ),
+                            start = Offset(size.width * 0.15f, 0f),
+                            end = Offset(size.width * 0.55f, size.height)
+                        )
+                        drawRect(brush = glossStreak)
+
+                        val secondGleam = Brush.linearGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color(0x22FFFFFF),
+                                Color.Transparent
+                            ),
+                            start = Offset(size.width * 0.7f, 0f),
+                            end = Offset(size.width * 0.95f, size.height)
+                        )
+                        drawRect(brush = secondGleam)
+
+                        // 3. Specular chrome border highlight along the top edge (1.5 dp)
+                        val specularTop = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0x20FFFFFF),
+                                Color(0x80CBD5E1),
+                                Color(0xFFFFFFFF),
+                                Color(0x7094A3B8),
+                                Color(0xFFFFFFFF),
+                                Color(0x90E2E8F0),
+                                Color(0x20FFFFFF)
+                            )
+                        )
+                        drawLine(
+                            brush = specularTop,
+                            start = Offset(0f, 0f),
+                            end = Offset(size.width, 0f),
+                            strokeWidth = 2.dp.toPx()
+                        )
+                    }
+                } else Modifier
+            )
     ) {
         // Пока тянем ползунок, показываем позицию пальца, а не позицию плеера.
         var dragValue by remember { mutableStateOf<Float?>(null) }
@@ -2971,7 +3397,10 @@ private fun BottomControlBar(
                 ) {
                     Text(
                         text = songTitle,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isViperr) FontWeight.Bold else FontWeight.SemiBold
+                        ),
+                        color = if (isViperr) Color(0xFFF8FAFC) else Color.Unspecified,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -2979,7 +3408,7 @@ private fun BottomControlBar(
                         Icons.Default.KeyboardArrowUp,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.secondary
+                        tint = if (isViperr) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.secondary
                     )
                 }
             }
@@ -2994,14 +3423,29 @@ private fun BottomControlBar(
                     dragValue = null
                     onScrubbingChange(false)
                 },
-                valueRange = 0f..duration.coerceAtLeast(1L).toFloat()
+                valueRange = 0f..duration.coerceAtLeast(1L).toFloat(),
+                colors = if (isViperr) {
+                    SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color(0xFFF1F5F9),
+                        inactiveTrackColor = Color(0xFF333842)
+                    )
+                } else SliderDefaults.colors()
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(formatDuration(sliderValue.toLong()), style = MaterialTheme.typography.labelSmall)
-                Text(formatDuration(duration), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    formatDuration(sliderValue.toLong()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isViperr) Color(0xFF94A3B8) else Color.Unspecified
+                )
+                Text(
+                    formatDuration(duration),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isViperr) Color(0xFF94A3B8) else Color.Unspecified
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3013,21 +3457,24 @@ private fun BottomControlBar(
                     Icon(
                         Icons.Default.SkipPrevious,
                         stringResource(R.string.previous),
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(32.dp),
+                        tint = if (isViperr) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(onClick = onPlayPause) {
                     Icon(
                         if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         stringResource(if (isPlaying) R.string.pause else R.string.play),
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(48.dp),
+                        tint = if (isViperr) Color(0xFFF8FAFC) else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 IconButton(onClick = onNext) {
                     Icon(
                         Icons.Default.SkipNext,
                         stringResource(R.string.next),
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(32.dp),
+                        tint = if (isViperr) Color(0xFFF1F5F9) else MaterialTheme.colorScheme.onSurface
                     )
                 }
                 RepeatButton(repeatMode = repeatMode, onClick = onCycleRepeat)

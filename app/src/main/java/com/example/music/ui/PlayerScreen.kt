@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
@@ -44,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -72,9 +74,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -85,6 +93,7 @@ import coil.request.ImageRequest
 import com.example.music.PlaybackService
 import com.example.music.R
 import com.example.music.formatDuration
+import com.example.music.splitArtists
 import kotlinx.coroutines.delay
 import kotlin.math.ceil
 
@@ -94,8 +103,8 @@ fun PlayerScreen(
     player: MediaController?,
     imageLoader: ImageLoader,
     onClose: () -> Unit,
-    favoriteUris: Set<Uri> = emptySet(),
-    onToggleFavorite: ((Uri) -> Unit)? = null,
+    favoriteSongIds: Set<Long> = emptySet(),
+    onToggleFavorite: ((Long) -> Unit)? = null,
     songsUntilStop: Int? = null,
     onSongsUntilStopChange: (Int?) -> Unit = {},
     sleepTimerEndAt: Long? = null,
@@ -104,7 +113,9 @@ fun PlayerScreen(
     coverRotation: Boolean = true,
     rotateBackground: Boolean = false,
     /** Размытость фона в полноэкранном плеере, % (0..100). */
-    backgroundBlur: Int = 50
+    backgroundBlur: Int = 50,
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {}
 ) {
     var isPlaying by remember { mutableStateOf(player?.isPlaying == true) }
     var currentPosition by remember { mutableLongStateOf(0L) }
@@ -128,7 +139,16 @@ fun PlayerScreen(
     var titleTaps by remember { mutableIntStateOf(0) }
     var easterEggJoke by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
-    val jokes = remember { context.resources.getStringArray(R.array.jokes) }
+    val exclusiveTheme = com.example.music.ui.theme.LocalExclusiveTheme.current
+    val defaultJokes = remember { context.resources.getStringArray(R.array.jokes).toList() }
+    val viperrQuotes = remember {
+        listOf(
+            "Мне ща пришел инвайт на prada party",
+            "Посмотри, как я одет (what?) — это хорошо",
+            "...три звезды — это GTA\nЯ в Неваде исчезал, калифорния speedrun..."
+        )
+    }
+    val jokes = if (exclusiveTheme == 1) viperrQuotes else defaultJokes
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -214,9 +234,11 @@ fun PlayerScreen(
         }
         val eq = equalizer ?: return@LaunchedEffect
         if (eqPresets.isEmpty()) {
-            eqPresets = (0 until eq.numberOfPresets.toInt()).map { index ->
-                index.toShort() to (eq.getPresetName(index.toShort()) ?: "Preset $index")
-            }
+            eqPresets = runCatching {
+                (0 until eq.numberOfPresets.toInt()).map { index ->
+                    index.toShort() to (eq.getPresetName(index.toShort()) ?: "Preset $index")
+                }
+            }.getOrDefault(emptyList())
         }
     }
 
@@ -234,6 +256,7 @@ fun PlayerScreen(
     val artist = metadata?.artist?.toString().orEmpty()
         .ifEmpty { stringResource(R.string.unknown_artist) }
     val artworkUri = metadata?.artworkUri
+    val albumName = metadata?.albumTitle?.toString()?.trim()?.takeIf { it.isNotBlank() } ?: "Новый альбом"
 
     // Угол вращения обложки; тот же угол используется размытым фоном.
     var coverAngle by remember { mutableFloatStateOf(0f) }
@@ -258,15 +281,24 @@ fun PlayerScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // Фон — размытая обложка текущего трека.
+        // Фон — размытая обложка текущего трека (совместимо со всеми версиями Android, включая Android 10).
         if (artworkUri != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
+            val bgBlurRequest = remember(artworkUri, backgroundBlur) {
+                ImageRequest.Builder(context)
                     .data(artworkUri)
-                    .size(64, 64)
-                    .memoryCacheKey("cover-blur:$artworkUri")
+                    .size(240, 240)
+                    .allowHardware(false)
+                    .apply {
+                        if (backgroundBlur > 0) {
+                            transformations(BlurTransformation(backgroundBlur))
+                        }
+                    }
+                    .memoryCacheKey("cover-blur:$artworkUri:$backgroundBlur")
                     .crossfade(300)
-                    .build(),
+                    .build()
+            }
+            AsyncImage(
+                model = bgBlurRequest,
                 imageLoader = imageLoader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -278,7 +310,6 @@ fun PlayerScreen(
                         scaleX = 1.6f
                         scaleY = 1.6f
                     }
-                    .blur((backgroundBlur.coerceIn(0, 100) / 2f).dp)
                     .alpha(0.8f)
             )
         }
@@ -304,9 +335,18 @@ fun PlayerScreen(
             IconButton(onClick = onClose) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
             }
+            val exclusiveTheme = com.example.music.ui.theme.LocalExclusiveTheme.current
+            val topBarTitle = if (exclusiveTheme == 1) {
+                "✦ VIPERR ARCHIVE ✦"
+            } else {
+                stringResource(R.string.now_playing)
+            }
             Text(
-                text = stringResource(R.string.now_playing),
-                style = MaterialTheme.typography.labelLarge,
+                text = topBarTitle,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = if (exclusiveTheme == 1) FontWeight.Bold else FontWeight.Normal,
+                    letterSpacing = if (exclusiveTheme == 1) 1.5.sp else 0.sp
+                ),
                 modifier = Modifier
                     .weight(1f)
                     .clickable {
@@ -409,6 +449,22 @@ fun PlayerScreen(
                 .fillMaxWidth(0.8f)
                 .aspectRatio(1f)
                 .graphicsLayer { rotationZ = if (coverRotation) coverAngle else 0f }
+                .pointerInput(duration, player, albumName) {
+                    detectTapGestures(
+                        onTap = {
+                            onOpenAlbum(albumName)
+                        },
+                        onDoubleTap = { offset ->
+                            val step = 10_000L
+                            val target = if (offset.x < size.width / 2f) {
+                                player?.currentPosition?.minus(step)
+                            } else {
+                                player?.currentPosition?.plus(step)
+                            }
+                            target?.let { player?.seekTo(it.coerceIn(0L, duration.coerceAtLeast(0L))) }
+                        }
+                    )
+                }
                 .pointerInput(player) {
                     var sum = 0f
                     detectHorizontalDragGestures(
@@ -441,19 +497,6 @@ fun PlayerScreen(
                         }
                     )
                 }
-                .pointerInput(duration, player) {
-                    detectTapGestures(
-                        onDoubleTap = { offset ->
-                            val step = 10_000L
-                            val target = if (offset.x < size.width / 2f) {
-                                player?.currentPosition?.minus(step)
-                            } else {
-                                player?.currentPosition?.plus(step)
-                            }
-                            target?.let { player?.seekTo(it.coerceIn(0L, duration.coerceAtLeast(0L))) }
-                        }
-                    )
-                }
         )
 
         Spacer(Modifier.height(24.dp))
@@ -465,22 +508,131 @@ fun PlayerScreen(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
-        Text(
-            text = artist,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color.Gray,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (onToggleFavorite != null && currentUri != null) {
-            val isFavorite = currentUri in favoriteUris
-            IconButton(onClick = { onToggleFavorite(currentUri) }) {
+        val artistList = remember(artist) { splitArtists(artist) }
+        var showArtistDialog by remember { mutableStateOf(false) }
+
+        if (showArtistDialog && artistList.size > 1) {
+            AlertDialog(
+                onDismissRequest = { showArtistDialog = false },
+                title = { Text(stringResource(R.string.select_artist)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        artistList.forEach { singleArtist ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        showArtistDialog = false
+                                        onOpenArtist(singleArtist)
+                                    },
+                                shape = MaterialTheme.shapes.medium,
+                                color = MaterialTheme.colorScheme.surfaceVariant
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = singleArtist,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp),
+                                        tint = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showArtistDialog = false }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            )
+        }
+
+        val unknownArtistStr = stringResource(R.string.unknown_artist)
+        val isArtistKnown = artist.isNotBlank() && !artist.equals(unknownArtistStr, ignoreCase = true)
+
+        if (artistList.size <= 1) {
+            val single = if (artistList.isNotEmpty()) artistList.first() else artist
+            if (exclusiveTheme == 1 && isViperrArtist(single)) {
+                ViperrArtistLabel(
+                    artist = single,
+                    style = MaterialTheme.typography.bodyMedium,
+                    onClick = if (isArtistKnown) { { onOpenArtist(single) } } else null
+                )
+            } else {
+                Text(
+                    text = artist,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isArtistKnown) MaterialTheme.colorScheme.primary else Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clickable(enabled = isArtistKnown) {
+                            if (artistList.isNotEmpty()) {
+                                onOpenArtist(artistList.first())
+                            } else {
+                                onOpenArtist(artist)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                artistList.forEachIndexed { index, singleArtist ->
+                    if (exclusiveTheme == 1 && isViperrArtist(singleArtist)) {
+                        ViperrArtistLabel(
+                            artist = singleArtist,
+                            style = MaterialTheme.typography.labelSmall,
+                            onClick = { onOpenArtist(singleArtist) }
+                        )
+                    } else {
+                        Text(
+                            text = singleArtist,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clickable { onOpenArtist(singleArtist) }
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        )
+                    }
+                    if (index < artistList.size - 1) {
+                        Text(
+                            text = " • ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.Gray,
+                            modifier = Modifier
+                                .clickable { showArtistDialog = true }
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+        }
+        val currentSongId = currentItem?.mediaId?.toLongOrNull()
+        if (onToggleFavorite != null && currentSongId != null) {
+            val isFavorite = currentSongId in favoriteSongIds
+            IconButton(onClick = { onToggleFavorite(currentSongId) }) {
                 Icon(
-                    if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    favoriteIcon(isFavorite),
                     stringResource(
                         if (isFavorite) R.string.remove_from_favorites else R.string.add_to_favorites
                     ),
-                    tint = if (isFavorite) FavoritePink else MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = if (isFavorite) favoriteIconColor() else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -623,15 +775,44 @@ fun PlayerScreen(
         }
     }
 
-    // Пасхалка: диалог с шуткой после пяти тапов по заголовку.
+    // Пасхалка: диалог с шуткой / фразой VIPERR после пяти тапов по заголовку.
     easterEggJoke?.let { joke ->
+        val isViperr = exclusiveTheme == 1
         AlertDialog(
             onDismissRequest = { easterEggJoke = null },
-            title = { Text(stringResource(R.string.surprise)) },
-            text = { Text(joke) },
+            title = {
+                Text(
+                    text = if (isViperr) "✦ VIPERR ARCHIVE ✦" else stringResource(R.string.surprise),
+                    style = if (isViperr) MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
+                    ) else MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Text(
+                    text = if (isViperr) "«$joke»" else joke,
+                    style = if (isViperr) {
+                        MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            lineHeight = 24.sp
+                        )
+                    } else {
+                        MaterialTheme.typography.bodyMedium
+                    },
+                    color = if (isViperr) Color(0xFFF8FAFC) else Color.Unspecified
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { easterEggJoke = jokes.random() }) {
-                    Text(stringResource(R.string.surprise_another))
+                    Text(
+                        if (isViperr) "✦ " + stringResource(R.string.surprise_another) + " ✦"
+                        else stringResource(R.string.surprise_another)
+                    )
                 }
             },
             dismissButton = {

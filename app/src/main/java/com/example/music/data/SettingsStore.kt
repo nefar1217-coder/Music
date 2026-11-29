@@ -13,12 +13,16 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     /** 0 — как в системе, 1 — светлая, 2 — тёмная. */
     val darkMode: Int = 0,
+    /** Эксклюзивная тема оформления: 0 — выкл, 1 — VIPERR Chrome, 2 — VIPERR Toxic. */
+    val exclusiveTheme: Int = 0,
     /** Автоудаление дублей: копии с обложкой удаляются, версии с заглушкой остаются. */
     val autoDeleteDuplicates: Boolean = false,
     /** Автоудаление дублей из системной папки «Загрузки». */
     val autoDeleteDownloadsDuplicates: Boolean = false,
     /** Сортировка треков: 0 — по умолчанию, 1–11 — остальные режимы. */
     val trackSort: Int = 0,
+    /** Сортировка альбомов: 0 — по убыванию треков, 1 — по возрастанию, 2 — по имени А-Я, 3 — по имени Я-А. */
+    val albumSort: Int = 0,
     /** Пауза при других звуках (YouTube, TikTok, звонки). */
     val pauseOnOtherAudio: Boolean = true,
     /** Пауза при отключении наушников. */
@@ -58,7 +62,7 @@ data class AppSettings(
     /** Проверять обновления при запуске. */
     val checkUpdates: Boolean = true,
     /** Репозиторий GitHub в виде owner/repo для проверки релизов. */
-    val updateRepo: String = "nvah2222-byte/Music",
+    val updateRepo: String = "nefar1217-coder/Music",
     /** Не показывать треки короче N секунд (0 — показывать все). */
     val minTrackSeconds: Int = 0,
     /** Круглые обложки вместо скруглённых квадратов. */
@@ -96,12 +100,16 @@ class SettingsStore(context: Context) {
 
     fun setDarkMode(mode: Int) = update { it.copy(darkMode = mode.coerceIn(0, 2)) }
 
+    fun setExclusiveTheme(theme: Int) = update { it.copy(exclusiveTheme = theme.coerceIn(0, 2)) }
+
     fun setAutoDeleteDuplicates(enabled: Boolean) = update { it.copy(autoDeleteDuplicates = enabled) }
 
     fun setAutoDeleteDownloadsDuplicates(enabled: Boolean) =
         update { it.copy(autoDeleteDownloadsDuplicates = enabled) }
 
     fun setTrackSort(sort: Int) = update { it.copy(trackSort = sort.coerceIn(0, 12)) }
+
+    fun setAlbumSort(sort: Int) = update { it.copy(albumSort = sort.coerceIn(0, 3)) }
 
     fun setPauseOnOtherAudio(enabled: Boolean) = update { it.copy(pauseOnOtherAudio = enabled) }
 
@@ -183,9 +191,11 @@ class SettingsStore(context: Context) {
             .putInt(KEY_MIN_SONGS, newValue.minSongsForAlbum)
             .putBoolean(KEY_DYNAMIC_COLOR, newValue.dynamicColor)
             .putInt(KEY_DARK_MODE, newValue.darkMode)
+            .putInt(KEY_EXCLUSIVE_THEME, newValue.exclusiveTheme)
             .putBoolean(KEY_AUTO_DELETE_DUPLICATES, newValue.autoDeleteDuplicates)
             .putBoolean(KEY_AUTO_DELETE_DOWNLOADS, newValue.autoDeleteDownloadsDuplicates)
             .putInt(KEY_TRACK_SORT, newValue.trackSort)
+            .putInt(KEY_ALBUM_SORT, newValue.albumSort)
             .putBoolean(KEY_PAUSE_ON_OTHER_AUDIO, newValue.pauseOnOtherAudio)
             .putBoolean(KEY_PAUSE_ON_HEADPHONES, newValue.pauseOnHeadphonesUnplug)
             .putInt(KEY_FADE_OUT_MS, newValue.fadeOutMs)
@@ -224,9 +234,11 @@ class SettingsStore(context: Context) {
         minSongsForAlbum = prefs.getInt(KEY_MIN_SONGS, 3).coerceIn(1, MAX_SONGS_PER_ALBUM),
         dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
         darkMode = prefs.getInt(KEY_DARK_MODE, 0).coerceIn(0, 2),
+        exclusiveTheme = prefs.getInt(KEY_EXCLUSIVE_THEME, 0).coerceIn(0, 2),
         autoDeleteDuplicates = prefs.getBoolean(KEY_AUTO_DELETE_DUPLICATES, false),
         autoDeleteDownloadsDuplicates = prefs.getBoolean(KEY_AUTO_DELETE_DOWNLOADS, false),
         trackSort = prefs.getInt(KEY_TRACK_SORT, 0).coerceIn(0, 12),
+        albumSort = prefs.getInt(KEY_ALBUM_SORT, 0).coerceIn(0, 3),
         pauseOnOtherAudio = prefs.getBoolean(KEY_PAUSE_ON_OTHER_AUDIO, true),
         pauseOnHeadphonesUnplug = prefs.getBoolean(KEY_PAUSE_ON_HEADPHONES, true),
         fadeOutMs = prefs.getInt(KEY_FADE_OUT_MS, 800).coerceIn(0, 2000),
@@ -268,9 +280,11 @@ class SettingsStore(context: Context) {
         const val KEY_MIN_SONGS = "min_songs_for_album"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_DARK_MODE = "dark_mode"
+        const val KEY_EXCLUSIVE_THEME = "exclusive_theme"
         const val KEY_AUTO_DELETE_DUPLICATES = "auto_delete_duplicates"
         const val KEY_AUTO_DELETE_DOWNLOADS = "auto_delete_downloads"
         const val KEY_TRACK_SORT = "track_sort"
+        const val KEY_ALBUM_SORT = "album_sort"
         const val KEY_PAUSE_ON_OTHER_AUDIO = "pause_on_other_audio"
         const val KEY_PAUSE_ON_HEADPHONES = "pause_on_headphones_unplug"
         const val KEY_FADE_OUT_MS = "fade_out_ms"

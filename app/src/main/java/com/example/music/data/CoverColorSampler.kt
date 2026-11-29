@@ -21,12 +21,33 @@ object CoverColorSampler {
     private const val SAMPLE_SIZE = 16
     private const val BUCKETS = 12
 
+    private val memoryHashCache = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+    fun getArtworkHash(context: Context, song: Song, preloadedHashes: Map<Long, Long>? = null): Long? {
+        preloadedHashes?.get(song.id)?.let { return it }
+        memoryHashCache[song.id]?.let { return it }
+        val bitmap = song.customCover?.let { decode(context, it) }
+            ?: embeddedArtwork(context, song.uri)
+            ?: return null
+        return try {
+            val h = hashOf(bitmap)
+            memoryHashCache[song.id] = h
+            h
+        } catch (e: Throwable) {
+            null
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     suspend fun sample(context: Context, song: Song): CoverSample? = withContext(Dispatchers.IO) {
         val bitmap = song.customCover?.let { decode(context, it) }
             ?: embeddedArtwork(context, song.uri)
             ?: return@withContext null
         try {
-            CoverSample(hueOf(bitmap), hashOf(bitmap))
+            val hash = hashOf(bitmap)
+            memoryHashCache[song.id] = hash
+            CoverSample(hueOf(bitmap), hash)
         } finally {
             bitmap.recycle()
         }

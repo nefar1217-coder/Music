@@ -8,8 +8,89 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+
+/** Активная эксклюзивная тема: 0 — выкл, 1 — VIPERR Архив, 2 — VIPERR Кибер. */
+val LocalExclusiveTheme = compositionLocalOf { 0 }
+
+/**
+ * Эксклюзивная тема VIPERR // Gothic Archive (Концепт 1):
+ * Монохром, полированный титан, жидкое серебро, вампирский кримсон и глубокий Vantablack.
+ */
+val ViperrChromeColorScheme = darkColorScheme(
+    primary = Color(0xFFF8FAFC),            // Жидкое серебро / White Chrome
+    onPrimary = Color(0xFF000000),          // Vantablack текст
+    primaryContainer = Color(0xFF18181D),   // Тёмный титан
+    onPrimaryContainer = Color(0xFFF8FAFC),
+    secondary = Color(0xFF94A3B8),          // Brushed Steel
+    onSecondary = Color(0xFF0B0F19),
+    secondaryContainer = Color(0xFF1E2128),
+    onSecondaryContainer = Color(0xFFE2E8F0),
+    tertiary = Color(0xFFEF4444),           // Blood Red для звёзд/избранного
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFF2B1114),
+    onTertiaryContainer = Color(0xFFFCA5A5),
+    background = Color(0xFF050507),         // Чистый ночной Vantablack
+    onBackground = Color(0xFFF1F5F9),
+    surface = Color(0xFF0A0A0E),            // Поверхности и шторка
+    onSurface = Color(0xFFF1F5F9),
+    surfaceVariant = Color(0xFF131318),     // Карточки треков и поиск
+    onSurfaceVariant = Color(0xFF94A3B8),
+    surfaceDim = Color(0xFF050507),
+    surfaceBright = Color(0xFF1A1A22),
+    surfaceContainerLowest = Color(0xFF030305),
+    surfaceContainerLow = Color(0xFF07070A),
+    surfaceContainer = Color(0xFF0C0C10),
+    surfaceContainerHigh = Color(0xFF141419),
+    surfaceContainerHighest = Color(0xFF1B1B22),
+    outline = Color(0xFF2E2E33),            // Чёткие 1px металлические грани
+    outlineVariant = Color(0xFF1C1C20),
+    inverseSurface = Color(0xFFF1F5F9),
+    inverseOnSurface = Color(0xFF0E0E12),
+    inversePrimary = Color(0xFF000000),
+    error = Color(0xFFEF4444)
+)
+
+/**
+ * Эксклюзивная тема VIPERR // Cyber Chrome (Концепт 2):
+ * Монохромная кибер-эстетика, ледяной хром, платиновые маркеры и абсолютный Vantablack.
+ */
+val ViperrCyberColorScheme = darkColorScheme(
+    primary = Color(0xFFFFFFFF),            // Чистейший холодный хром
+    onPrimary = Color(0xFF000000),          // Vantablack текст
+    primaryContainer = Color(0xFF16161B),   // Dark Cyber Slate
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFFA1A1AA),          // High-tech Zinc
+    onSecondary = Color(0xFF09090B),
+    secondaryContainer = Color(0xFF202026),
+    onSecondaryContainer = Color(0xFFF4F4F5),
+    tertiary = Color(0xFFFFFFFF),           // Белоснежная хромированная звезда
+    onTertiary = Color(0xFF000000),
+    tertiaryContainer = Color(0xFF27272A),
+    onTertiaryContainer = Color(0xFFFAFAFA),
+    background = Color(0xFF040406),         // Абсолютная бездна
+    onBackground = Color(0xFFF4F4F5),
+    surface = Color(0xFF08080C),            // Шторка и поверхности
+    onSurface = Color(0xFFF4F4F5),
+    surfaceVariant = Color(0xFF111116),     // Карточки треков
+    onSurfaceVariant = Color(0xFFA1A1AA),
+    surfaceDim = Color(0xFF040406),
+    surfaceBright = Color(0xFF181820),
+    surfaceContainerLowest = Color(0xFF020203),
+    surfaceContainerLow = Color(0xFF060608),
+    surfaceContainer = Color(0xFF0A0A0D),
+    surfaceContainerHigh = Color(0xFF121217),
+    surfaceContainerHighest = Color(0xFF191920),
+    outline = Color(0xFF383842),            // Стальные кибер-грани
+    outlineVariant = Color(0xFF181820),
+    inverseSurface = Color(0xFFF4F4F5),
+    inverseOnSurface = Color(0xFF09090B),
+    inversePrimary = Color(0xFF000000),
+    error = Color(0xFFFF3333)
+)
 
 private val DarkColorScheme = darkColorScheme(
     primary = Purple80,
@@ -107,22 +188,30 @@ fun MusicTheme(
     dynamicColor: Boolean = true,
     // -1 — стандартная фиолетовая тема, иначе оттенок акцента 0..359.
     accentHue: Int = -1,
+    // Эксклюзивная тема: 0 — выкл, 1 — VIPERR Архив.
+    exclusiveTheme: Int = 0,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    val colorScheme = when (exclusiveTheme) {
+        1 -> ViperrChromeColorScheme
+        else -> when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                val context = LocalContext.current
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            accentHue in 0..359 -> accentScheme(accentHue.toFloat(), darkTheme)
+            darkTheme -> DarkColorScheme
+            else -> LightColorScheme
         }
-
-        accentHue in 0..359 -> accentScheme(accentHue.toFloat(), darkTheme)
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(
+        LocalExclusiveTheme provides exclusiveTheme
+    ) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

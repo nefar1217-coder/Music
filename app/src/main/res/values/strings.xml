@@ -7,6 +7,12 @@
         <item quantity="many">%d треков</item>
         <item quantity="other">%d треков</item>
     </plurals>
+    <plurals name="feats_count">
+        <item quantity="one">%d фит</item>
+        <item quantity="few">%d фита</item>
+        <item quantity="many">%d фитов</item>
+        <item quantity="other">%d фитов</item>
+    </plurals>
     <string name="add_song">Добавить трек</string>
     <string name="change_cover">Изменить обложку</string>
     <string name="delete_file">Удалить файл</string>
@@ -26,6 +32,7 @@
     <!-- Меню и навигация -->
     <string name="menu">Меню</string>
     <string name="menu_songs">Песни</string>
+    <string name="menu_artists">Исполнители</string>
     <string name="menu_albums">Альбомы</string>
     <string name="menu_folders">Папки</string>
     <string name="menu_settings">Настройки</string>
@@ -124,6 +131,11 @@
     <string name="queue_empty">Очередь пуста</string>
     <string name="queue_open">Открыть очередь</string>
     <string name="play_next">Играть следующим</string>
+    <string name="play_next_action">Воспроизвести следующим</string>
+    <string name="song_will_play_next">Трек будет воспроизведён следующим</string>
+    <string name="select_artist">Выберите исполнителя</string>
+    <string name="notification_channel_name">Воспроизведение музыки</string>
+    <string name="notification_channel_desc">Управление воспроизведением и статус текущего трека</string>
     <string name="remove_from_queue">Убрать из очереди</string>
     <string name="move_up">Переместить выше</string>
     <string name="move_down">Переместить ниже</string>
@@ -222,6 +234,11 @@
     <string name="theme_system">Системная</string>
     <string name="theme_light">Светлая</string>
     <string name="theme_dark">Тёмная</string>
+    <string name="settings_exclusive_theme">Эксклюзивная тема</string>
+    <string name="settings_exclusive_theme_desc">Особый визуальный стиль оформления</string>
+    <string name="theme_exclusive_none">Выкл</string>
+    <string name="theme_exclusive_viperr_chrome">VIPERR // Архив</string>
+    <string name="theme_exclusive_chrome_desc">Готический архив: эксклюзивная иконка приложения, лиловый ангел Kai Angel в шторке, архивные плашки ✦ VIPERR ✦, вампирский crimson.</string>
     <string name="surprise">Сюрприз</string>
     <string name="surprise_another">Ещё</string>
 
@@ -332,4 +349,34 @@
     <string name="settings_volume_balance">Балансировка громкости</string>
     <string name="settings_volume_balance_desc">Подгонять все треки под один уровень громкости. Новый трек анализируется в фоне.</string>
     <string name="settings_target_db">Целевая громкость: %1$d дБ</string>
+    <string name="album_sort_tracks_desc">Сначала больше треков</string>
+    <string name="album_sort_tracks_asc">Сначала меньше треков</string>
+    <string name="album_sort_name_asc">По имени (А → Я)</string>
+    <string name="album_sort_name_desc">По имени (Я → А)</string>
+    <string name="artists_search_hint">Поиск исполнителя</string>
+    <string name="artists_empty_title">Исполнителей пока нет</string>
+    <string name="various_artists">Различные исполнители</string>
+    <string name="edit_track">Изменить</string>
+    <string name="edit_track_title">Редактирование трека</string>
+    <string name="edit_track_name">Название трека</string>
+    <string name="edit_artist_name">Имя исполнителя</string>
+    <string name="edit_album_name">Название альбома</string>
+    <string name="edit_cover">Обложка</string>
+    <string name="edit_choose_cover">Выбрать новую</string>
+    <string name="edit_reset_cover">Сбросить</string>
+    <string name="save">Сохранить</string>
+    <string name="rename_album">Переименовать альбом</string>
+    <string name="new_album_name">Новое название альбома</string>
+    <plurals name="artists_count">
+        <item quantity="one">%d исполнитель</item>
+        <item quantity="few">%d исполнителя</item>
+        <item quantity="many">%d исполнителей</item>
+        <item quantity="other">%d исполнителей</item>
+    </plurals>
+    <plurals name="albums_count">
+        <item quantity="one">%d альбом</item>
+        <item quantity="few">%d альбома</item>
+        <item quantity="many">%d альбомов</item>
+        <item quantity="other">%d альбомов</item>
+    </plurals>
 </resources>

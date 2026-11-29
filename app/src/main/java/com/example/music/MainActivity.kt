@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by settingsStore.settings.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(settings.exclusiveTheme) {
+                com.example.music.util.AppIconManager.updateAppIcon(
+                    this@MainActivity,
+                    settings.exclusiveTheme
+                )
+            }
             MusicTheme(
                 darkTheme = when (settings.darkMode) {
                     1 -> false
@@ -39,7 +45,8 @@ class MainActivity : ComponentActivity() {
                     else -> isSystemInDarkTheme()
                 },
                 dynamicColor = settings.dynamicColor,
-                accentHue = settings.accentHue
+                accentHue = settings.accentHue,
+                exclusiveTheme = settings.exclusiveTheme
             ) {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.example.music.ui.LocalMarqueeSpeed provides settings.titleMarqueeSpeed

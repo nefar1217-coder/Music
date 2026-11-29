@@ -8,8 +8,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +29,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.music.R
 import com.example.music.Song
+import com.example.music.splitArtists
+
+data class ArtistStat(
+    val name: String,
+    val totalTracks: Int,
+    val featTracks: Int
+)
 
 /** Экран статистики: счётчики, топ исполнителей, самые заигранные и история. */
 @Composable
@@ -33,7 +45,9 @@ fun StatsScreen(
     playCounts: Map<Long, Int>,
     historyIds: List<Long>,
     modifier: Modifier = Modifier,
-    onPlaySong: (Song) -> Unit = {}
+    listState: LazyListState = rememberLazyListState(),
+    onPlaySong: (Song) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {}
 ) {
     if (songs.isEmpty()) {
         Column(
@@ -53,13 +67,40 @@ fun StatsScreen(
     }
 
     val totalMs = remember(songs) { songs.sumOf { it.durationMs } }
-    val artistCount = remember(songs) { songs.map { it.artist }.distinct().size }
-    val topArtists = remember(songs) {
-        songs.groupingBy { it.artist }
-            .eachCount()
-            .toList()
-            .sortedByDescending { it.second }
-            .take(5)
+    val unknownNames = remember { setOf("", "<unknown>", "unknown", "unknown artist") }
+    val artistStats = remember(songs) {
+        val artistSongsMap = mutableMapOf<String, MutableList<Song>>()
+        val artistDisplayNames = mutableMapOf<String, MutableList<String>>()
+
+        songs.forEach { song ->
+            val artists = splitArtists(song.artist)
+            val list = if (artists.isNotEmpty()) artists else listOf(song.artist.trim())
+            list.forEach { raw ->
+                val clean = raw.trim()
+                val lower = clean.lowercase()
+                if (clean.isNotEmpty() && lower !in unknownNames) {
+                    artistSongsMap.getOrPut(lower) { mutableListOf() }.add(song)
+                    artistDisplayNames.getOrPut(lower) { mutableListOf() }.add(clean)
+                }
+            }
+        }
+
+        artistSongsMap.map { (lowerName, matchingSongs) ->
+            val bestName = artistDisplayNames[lowerName]?.groupingBy { it }?.eachCount()?.maxByOrNull { it.value }?.key ?: lowerName
+            val total = matchingSongs.size
+            val feats = matchingSongs.count { song ->
+                splitArtists(song.artist).size > 1
+            }
+            ArtistStat(name = bestName, totalTracks = total, featTracks = feats)
+        }
+    }
+    val artistCount = remember(artistStats) { artistStats.size }
+    val topArtists = remember(artistStats) {
+        artistStats.sortedWith(
+            compareByDescending<ArtistStat> { it.totalTracks }
+                .thenByDescending { it.featTracks }
+                .thenBy { it.name.lowercase() }
+        ).take(5)
     }
     val songsById = remember(songs) { songs.associateBy { it.id } }
     val topPlayed = remember(playCounts, songsById) {
@@ -73,6 +114,7 @@ fun StatsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -142,21 +184,34 @@ fun StatsScreen(
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        items(topArtists) { (artist, count) ->
-            Card(modifier = Modifier.fillMaxWidth()) {
+        items(topArtists) { stat ->
+            Card(
+                onClick = { onOpenArtist(stat.name) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = artist,
+                        text = stat.name,
                         modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyLarge
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    val tracksText = pluralStringResource(R.plurals.tracks_count, stat.totalTracks, stat.totalTracks)
+                    val featsText = pluralStringResource(R.plurals.feats_count, stat.featTracks, stat.featTracks)
                     Text(
-                        text = pluralStringResource(R.plurals.tracks_count, count, count),
+                        text = "$tracksText • $featsText",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
+                    )
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        modifier = Modifier.padding(start = 8.dp),
+                        tint = MaterialTheme.colorScheme.secondary
                     )
                 }
             }

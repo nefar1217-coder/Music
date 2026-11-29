@@ -1,5 +1,6 @@
 package com.example.music.ui
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,7 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -40,7 +44,11 @@ fun RecapScreen(
     playEvents: List<PlayEvent>,
     playCounts: Map<Long, Int>,
     listenedTotalMs: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    scrollState: ScrollState = rememberScrollState(),
+    onOpenSong: (Song) -> Unit = {},
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {}
 ) {
     var period by remember { mutableIntStateOf(3) }
     // Не запоминаем: иначе «День» остаётся привязанным к моменту открытия экрана.
@@ -51,12 +59,14 @@ fun RecapScreen(
         2 -> now - MONTH_MS
         else -> 0L
     }
-    val songsById = songs.associateBy { it.id }
+    val songsById = remember(songs) { songs.associateBy { it.id } }
     val allTime = period == 3
     val periodEvents = playEvents.filter { it.startedAt >= cutoff }
-    // За всё время берём полные счётчики (они не обрезаются), за период — события окна.
+    // За всё время берём подтверждённые события прослушиваний (или счётчики, если событий ещё нет).
     val counts = if (allTime) {
-        playCounts.filterKeys { songsById.containsKey(it) }
+        val eventCounts = periodEvents.groupingBy { it.songId }.eachCount()
+        if (eventCounts.isNotEmpty()) eventCounts
+        else playCounts.filterKeys { songsById.containsKey(it) }
     } else {
         periodEvents.groupingBy { it.songId }.eachCount()
     }
@@ -70,7 +80,7 @@ fun RecapScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -111,13 +121,20 @@ fun RecapScreen(
         val totalPlays = counts.values.sum()
         // Минуты — реально прослушанное время, а не длительность треков.
         // Старые события без замера (-1) считаем по длительности.
+        // За всё время гарантированно не меньше любого периода.
+        val periodEventsMs = periodEvents.sumOf { event ->
+            if (event.listenedMs >= 0) event.listenedMs
+            else songsById[event.songId]?.durationMs ?: 0L
+        }
+        val allEventsMs = playEvents.sumOf { event ->
+            if (event.listenedMs >= 0) event.listenedMs
+            else songsById[event.songId]?.durationMs ?: 0L
+        }
+        val totalAllTimeMs = maxOf(listenedTotalMs.coerceAtLeast(0L), allEventsMs)
         val minutes = if (allTime) {
-            listenedTotalMs.coerceAtLeast(0L) / 60_000
+            totalAllTimeMs / 60_000
         } else {
-            periodEvents.sumOf { event ->
-                if (event.listenedMs >= 0) event.listenedMs
-                else songsById[event.songId]?.durationMs ?: 0L
-            } / 60_000
+            minOf(periodEventsMs, totalAllTimeMs) / 60_000
         }
         val topSong = counts.maxByOrNull { it.value }?.key?.let { songsById[it] }
         val topArtist = counts.entries
@@ -146,17 +163,20 @@ fun RecapScreen(
         RecapBigCard(
             label = stringResource(R.string.recap_top_song),
             value = topSong?.title ?: "—",
-            sub = topSong?.artist ?: ""
+            sub = topSong?.artist ?: "",
+            onClick = topSong?.let { song -> { onOpenSong(song) } }
         )
         RecapBigCard(
             label = stringResource(R.string.recap_top_artist),
             value = topArtist ?: "—",
-            sub = ""
+            sub = "",
+            onClick = topArtist?.takeIf { it.isNotBlank() && it != "—" }?.let { artist -> { onOpenArtist(artist) } }
         )
         RecapBigCard(
             label = stringResource(R.string.recap_top_album),
             value = topAlbum ?: "—",
-            sub = ""
+            sub = "",
+            onClick = topAlbum?.takeIf { it.isNotBlank() && it != "—" }?.let { album -> { onOpenAlbum(album) } }
         )
     }
 }
@@ -179,20 +199,41 @@ private fun RecapStatCard(value: String, label: String, modifier: Modifier = Mod
 }
 
 @Composable
-private fun RecapBigCard(label: String, value: String, sub: String) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Text(value, style = MaterialTheme.typography.titleLarge)
-            if (sub.isNotEmpty()) {
+private fun RecapBigCard(
+    label: String,
+    value: String,
+    sub: String,
+    onClick: (() -> Unit)? = null
+) {
+    Card(
+        onClick = onClick ?: {},
+        enabled = onClick != null,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = sub,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.secondary
+                )
+                Text(value, style = MaterialTheme.typography.titleLarge)
+                if (sub.isNotEmpty()) {
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+            if (onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary
                 )
             }
         }
