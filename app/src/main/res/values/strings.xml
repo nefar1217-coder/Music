@@ -263,6 +263,10 @@
     <string name="settings_crossfade_value">Затухание и плавный старт: %1$d мс</string>
     <string name="settings_crossfade_off">Выключено</string>
     <string name="settings_section_updates">Обновления</string>
+    <string name="settings_section_about">О приложении</string>
+    <string name="developer_title">Разработчик</string>
+    <string name="developer_name">nefar1217-coder</string>
+    <string name="developer_github">Репозиторий GitHub</string>
     <string name="settings_check_updates">Проверять обновления</string>
     <string name="settings_check_updates_desc">При запуске проверять новые релизы на GitHub и предлагать установку.</string>
     <string name="settings_update_repo">Репозиторий GitHub (owner/repo)</string>

@@ -231,9 +231,9 @@ class SettingsStore(context: Context) {
 
     private fun load(): AppSettings {
         val rawRepo = prefs.getString(KEY_UPDATE_REPO, null)
-        val finalRepo = if (rawRepo.isNullOrBlank() || rawRepo == "nvah2222-byte/Music") {
-            prefs.edit().putString(KEY_UPDATE_REPO, "nefar1217-coder/Music").apply()
-            "nefar1217-coder/Music"
+        val finalRepo = if (rawRepo.isNullOrBlank() || rawRepo.contains("nvah", ignoreCase = true)) {
+            prefs.edit().putString(KEY_UPDATE_REPO, DEFAULT_UPDATE_REPO).apply()
+            DEFAULT_UPDATE_REPO
         } else {
             rawRepo
         }
@@ -313,6 +313,7 @@ class SettingsStore(context: Context) {
         const val KEY_TARGET_DB = "target_loudness_db"
         const val KEY_CHECK_UPDATES = "check_updates"
         const val KEY_UPDATE_REPO = "update_repo"
+        const val DEFAULT_UPDATE_REPO = "nefar1217-coder/Music"
         const val KEY_LAST_SEEN_VERSION = "last_seen_version"
         const val KEY_MIN_TRACK_SECONDS = "min_track_seconds"
         const val KEY_ROUND_COVERS = "round_covers"

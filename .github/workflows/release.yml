@@ -21,20 +21,18 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare signing key
+      - name: Build release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.MUSIC_KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/music.keystore"
-
-      - name: Build signed release
-        env:
-          MUSIC_KEYSTORE: ${{ runner.temp }}/music.keystore
           MUSIC_KEYSTORE_PASSWORD: ${{ secrets.MUSIC_KEYSTORE_PASSWORD }}
           MUSIC_KEY_ALIAS: ${{ secrets.MUSIC_KEY_ALIAS }}
           MUSIC_KEY_PASSWORD: ${{ secrets.MUSIC_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/music.keystore"
+            export MUSIC_KEYSTORE="$RUNNER_TEMP/music.keystore"
+          fi
           ./gradlew assembleRelease --no-daemon \
             -PversionNameOverride="${GITHUB_REF_NAME#v}" \
             -PversionCodeOverride="$((GITHUB_RUN_NUMBER + 1))"
