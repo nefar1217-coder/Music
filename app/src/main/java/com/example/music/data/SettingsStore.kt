@@ -280,6 +280,7 @@ class SettingsStore(context: Context) {
         coverGroupButtonVisible = prefs.getBoolean(KEY_COVER_GROUP_BUTTON, true),
         updateRepo = finalRepo
     )
+    }
 
     companion object {
         const val PREFS_NAME = "app_settings"
